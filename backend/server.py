@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
 logger = logging.getLogger("navigator_md")
 
-app = FastAPI(title="Navigator MD Backend", version="0.7.0")
+app = FastAPI(title="Navigator MD Backend", version="0.8.0")
 api_router = APIRouter(prefix="/api")
 app.add_middleware(
     CORSMiddleware,
@@ -26,9 +26,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-MAPMD_SEARCH_URL = "https://map.md"
-MAPMD_BUILDINGS_URL = "https://map.md"
-MAPMD_ROUTE_URL = "https://map.md"
+MAPMD_HOST = "https://map.md"
+MAPMD_SEARCH_URL = MAPMD_HOST + "/api/companies/webmap/map_company_search"
+MAPMD_BUILDINGS_URL = MAPMD_HOST + "/api/companies/webmap/map_get_buildings_mobile"
+MAPMD_ROUTE_URL = MAPMD_HOST + "/api/routing/route/v1"
 OSRM_BASE_URL = "https://project-osrm.org"
 FLORESTI_CENTER = (47.89286, 28.29854)
 MAX_FLORESTI_DISTANCE_METERS = 5000
@@ -180,13 +181,14 @@ async def root():
 
 @api_router.get("/map_style")
 async def map_style():
+    osm_tiles = "https://openstreetmap.org{z}/{x}/{y}.png"
     return {
         "version": 8,
         "name": "osm-style",
         "sources": {
             "osm": {
                 "type": "raster",
-                "tiles": ["https://openstreetmap.org{z}/{x}/{y}.png"],
+                "tiles": [osm_tiles],
                 "tileSize": 256,
                 "attribution": "© OpenStreetMap contributors",
             }
@@ -269,5 +271,3 @@ async def _geocode_via_mapmd_mobile(street: str, building: str) -> tuple[float, 
     wanted_building = normalize(building)
 
     for item in await mapmd_search(street):
-        if not isinstance(item, dict):
-            continue
