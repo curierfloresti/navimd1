@@ -240,3 +240,5 @@ export default function SearchPanel({ onSelectDestination }) {
     setQ(''); setSelectedStreet(null); setResults([]); setError(null);
     setCachedAddresses([]); setShowCacheOnFocus(false);
   };
+  const handleDeleteHistoryItem = async (id) => { await deleteSearch(id); loadHistory(); };
+  const handleDeleteCacheItem = (address) => {
