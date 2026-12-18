@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
 logger = logging.getLogger("navigator_md")
 
-app = FastAPI(title="Navigator MD Backend", version="0.6.0")
+app = FastAPI(title="Navigator MD Backend", version="0.7.0")
 api_router = APIRouter(prefix="/api")
 app.add_middleware(
     CORSMiddleware,
@@ -27,12 +27,20 @@ app.add_middleware(
 )
 
 MAPMD_API_KEY = os.getenv("MAPMD_API_KEY", "").strip()
-MAPMD_SEARCH_URL = "https://map.md/api/companies/webmap/search_street"
+MAPMD_SEARCH_URL = "https://map.md"
+MAPMD_BUILDINGS_URL = "https://map.md"
+MAPMD_ROUTE_URL = "https://map.md"
 PHOTON_URL = "https://photon.komoot.io/api/"
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
 OSRM_BASE_URL = "https://router.project-osrm.org"
 FLORESTI_CENTER = (47.89286, 28.29854)
-MAX_FLORESTI_DISTANCE_METERS = 4000
+MAX_FLORESTI_DISTANCE_METERS = 5000
+
+MAPMD_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
+    "Referer": "https://map.md/",
+    "Accept": "application/json",
+}
 
 STREET_NAME_MAPPING = {
     "Strada 9 Mai": "str. 9 Mai",
@@ -49,6 +57,7 @@ FLORESTI_STREETS = [
     "Bulevardul Victoriei",
 ]
 geocode_cache: dict[str, dict[str, Any]] = {}
+buildings_cache: dict[str, list[dict[str, Any]]] = {}
 search_history: list[dict[str, Any]] = []
 
 MONGO_URL = os.getenv("MONGO_URL", "").strip()
@@ -58,7 +67,6 @@ mongo_collection = None
 
 
 def is_render_local_mongo(uri: str) -> bool:
-    """Render services cannot reach a developer's localhost MongoDB instance."""
     if os.getenv("RENDER", "").lower() != "true":
         return False
     try:
@@ -81,7 +89,6 @@ elif MONGO_URL:
 
 
 def disable_mongo(reason: str) -> None:
-    """Stop retrying an unavailable database on every subsequent request."""
     global mongo_client, mongo_collection
     logger.warning("Disabling MongoDB for this process (%s); using in-memory history", reason)
     mongo_collection = None
@@ -129,113 +136,45 @@ def in_floresti(lat: float, lon: float) -> bool:
     )
 
 
-def _coordinates(value: Any, depth: int = 0) -> tuple[float, float] | None:
-    """Read lat/lon or GeoJSON [lon, lat] from common nested provider shapes."""
-    if depth > 6 or value is None:
-        return None
-    if isinstance(value, dict):
-        lat = value.get("lat", value.get("latitude"))
-        lon = value.get("lon", value.get("lng", value.get("longitude")))
-        try:
-            if lat is not None and lon is not None:
-                return float(lat), float(lon)
-        except (TypeError, ValueError):
-            pass
-        for key in ("geometry", "coordinates", "location", "center", "point", "result", "data"):
-            if key in value:
-                coords = _coordinates(value[key], depth + 1)
-                if coords:
-                    return coords
-    elif isinstance(value, (list, tuple)):
-        if len(value) >= 2:
-            try:
-                # GeoJSON always orders coordinates as longitude, latitude.
-                first, second = float(value[0]), float(value[1])
-                if -180 <= first <= 180 and -90 <= second <= 90:
-                    return second, first
-            except (TypeError, ValueError):
-                pass
-        for item in value:
-            coords = _coordinates(item, depth + 1)
-            if coords:
-                return coords
-    return None
+def _is_floresti_parent(parent: Any) -> bool:
+    norm = normalize(parent)
+    return "floresti" in norm
 
 
-def _walk_dicts(value: Any, depth: int = 0):
-    if depth > 6:
-        return
-    if isinstance(value, dict):
-        yield value
-        for child in value.values():
-            yield from _walk_dicts(child, depth + 1)
-    elif isinstance(value, list):
-        for child in value:
-            yield from _walk_dicts(child, depth + 1)
-
-
-def _address_candidate(value: dict[str, Any], street: str, building: str) -> tuple[float, float] | None:
-    props = value.get("properties") if isinstance(value.get("properties"), dict) else {}
-    address = value.get("address") if isinstance(value.get("address"), dict) else {}
-    number = next((str(source.get(key)).strip() for source in (value, props, address)
-                   for key in ("housenumber", "house_number", "building_number", "number")
-                   if source.get(key) not in (None, "")), "")
-    name = str(value.get("name") or props.get("name") or "")
-    if not number:
-        number = str(props.get("housenumber") or props.get("house_number") or "")
-    if normalize(number) != normalize(building):
-        # Some providers return a single formatted label instead of separate fields.
-        label = normalize(name)
-        if normalize(building) not in label:
-            return None
-
-    actual_street = next((str(source.get(key)).strip() for source in (value, props, address)
-                          for key in ("street", "road", "street_name", "pedestrian", "residential")
-                          if source.get(key)), "")
-    if actual_street:
-        if normalize_street(actual_street) != normalize_street(street):
-            return None
-    elif normalize_street(street) not in normalize_street(name):
-        return None
-
-    locality = next((str(source.get(key)).strip() for source in (value, props, address)
-                     for key in ("city", "town", "village", "municipality", "locality", "parent_name")
-                     if source.get(key)), "")
-    if locality and normalize(locality) != "floresti":
-        return None
-    coords = _coordinates(value)
-    if not coords:
-        return None
-    lat, lon = coords
-    return (lat, lon) if in_floresti(lat, lon) else None
-
-
-def photon_coordinates(feature: dict[str, Any], street: str, building: str) -> tuple[float, float] | None:
-    return _address_candidate(feature, street, building)
-
-
-def nominatim_coordinates(item: dict[str, Any], street: str, building: str) -> tuple[float, float] | None:
-    return _address_candidate(item, street, building)
-
-
-async def mapmd_search(query: str, location: str, lang: str) -> list[dict[str, Any]]:
-    if not MAPMD_API_KEY:
-        return []
+async def mapmd_search(query: str) -> list[dict[str, Any]]:
+    clean_q = re.sub(r"^(strada|str\.?|bulevardul|bd\.?)\s+", "", query.strip(), flags=re.IGNORECASE)
+    if not clean_q:
+        clean_q = query.strip()
     try:
-        async with httpx.AsyncClient(timeout=12) as client:
-            response = await client.get(
-                MAPMD_SEARCH_URL,
-                params={"q": query, "location": location, "lang": lang},
-                auth=(MAPMD_API_KEY, ""),
-            )
+        async with httpx.AsyncClient(timeout=12, headers=MAPMD_HEADERS) as client:
+            response = await client.get(MAPMD_SEARCH_URL, params={"q": clean_q})
             response.raise_for_status()
             data = response.json()
         if isinstance(data, dict):
-            data = data.get("results", data.get("data", []))
+            items = data.get("list") or data.get("results") or data.get("data") or []
+            return items if isinstance(items, list) else []
         return data if isinstance(data, list) else []
     except (httpx.HTTPError, ValueError):
         logger.warning("map.md search failed", exc_info=True)
         return []
+
+
+async def mapmd_buildings_by_street_id(street_id: str) -> list[dict[str, Any]]:
+    if not street_id or str(street_id).startswith("floresti-"):
+        return []
+    if street_id in buildings_cache:
+        return buildings_cache[street_id]
+    try:
+        async with httpx.AsyncClient(timeout=12, headers=MAPMD_HEADERS) as client:
+            response = await client.get(MAPMD_BUILDINGS_URL, params={"street_id": street_id})
+            response.raise_for_status()
+            data = response.json()
+        if isinstance(data, list):
+            buildings_cache[street_id] = data
+            return data
+    except (httpx.HTTPError, ValueError):
+        logger.warning("map.md buildings fetch failed for street_id=%s", street_id, exc_info=True)
+    return []
 
 
 @api_router.get("/")
@@ -254,15 +193,16 @@ async def map_style():
 
 @api_router.get("/search")
 async def search(q: str = Query(..., min_length=2), location: str = Query("Florești"), lang: str = Query("ro")):
-    if normalize(location) != "floresti":
+    if not _is_floresti_parent(location):
         raise HTTPException(status_code=400, detail="Only Florești is supported")
     results: list[dict[str, Any]] = []
     seen: set[str] = set()
-    for item in await mapmd_search(q, location, lang):
+
+    for item in await mapmd_search(q):
         if not isinstance(item, dict) or item.get("type") not in (None, "street"):
             continue
-        parent = item.get("parent_name") or item.get("city") or item.get("locality")
-        if parent and normalize(parent) != "floresti":
+        parent = item.get("parent_name") or item.get("city") or item.get("locality") or ""
+        if not _is_floresti_parent(parent):
             continue
         api_name = str(item.get("name") or "").strip()
         if not api_name:
@@ -272,222 +212,54 @@ async def search(q: str = Query(..., min_length=2), location: str = Query("Flore
         if key in seen:
             continue
         result = dict(item)
-        result.update({"name": name, "parent_name": "Florești", "type": "street"})
         buildings = result.get("buildings")
         if not isinstance(buildings, list):
             buildings = []
-        result["buildings"] = buildings
-        result["count"] = len(buildings)
+        result.update({
+            "id": str(item.get("id") or f"floresti-{key}"),
+            "name": name,
+            "parent_name": "Florești",
+            "type": "street",
+            "buildings": buildings,
+            "count": len(buildings),
+        })
         results.append(result)
         seen.add(key)
+
     query = normalize_street(q)
     for name in FLORESTI_STREETS:
         key = normalize_street(name)
         if query and query in key and key not in seen:
             results.append({"id": f"floresti-{key}", "name": name, "parent_name": "Florești", "type": "street", "count": 0, "buildings": []})
             seen.add(key)
+
     return {"results": results, "priority_city": "Florești"}
 
 
 @api_router.get("/buildings")
 async def get_buildings(street_name: str = Query(...), city: str = Query("Florești"), lang: str = Query("ro")):
-    if normalize(city) != "floresti":
+    if not _is_floresti_parent(city):
         raise HTTPException(status_code=400, detail="Only Florești is supported")
-    api_street = STREET_NAME_MAPPING.get(street_name, street_name)
     wanted = normalize_street(street_name)
-    for item in await mapmd_search(api_street, city, lang):
-        if not isinstance(item, dict) or normalize_street(item.get("name")) != wanted:
+    for item in await mapmd_search(street_name):
+        if not isinstance(item, dict):
             continue
-        parent = item.get("parent_name") or item.get("city") or item.get("locality")
-        buildings = item.get("buildings", [])
-        if (not parent or normalize(parent) == "floresti") and isinstance(buildings, list):
+        parent = item.get("parent_name") or item.get("city") or item.get("locality") or ""
+        if not _is_floresti_parent(parent):
+            continue
+        if normalize_street(item.get("name")) != wanted:
+            continue
+        buildings = item.get("buildings")
+        if isinstance(buildings, list) and buildings:
             return {"buildings": buildings}
+        street_id = str(item.get("id") or "")
+        if street_id:
+            detailed = await mapmd_buildings_by_street_id(street_id)
+            if detailed:
+                return {"buildings": [str(b.get("name")) for b in detailed if b.get("name")]}
     return {"buildings": []}
 
 
-def _geocode_queries(street: str, building: str) -> list[str]:
-    api_street = STREET_NAME_MAPPING.get(street, street).strip()
-    variants = [api_street]
-    variants.extend((api_street.replace("str. ", "Strada "), api_street.replace("Strada ", "str. ")))
-    if normalize_street(api_street) == "victoriei":
-        variants.extend(("bd. Victoriei", "Bulevardul Victoriei", "Bulevardul Victoriei, Florești"))
-    return list(dict.fromkeys(f"{building} {variant}, Florești, Moldova" for variant in variants))
-
-
-async def _geocode_mapmd(street: str, building: str, queries: list[str]) -> tuple[float, float] | None:
-    for query in queries:
-        for item in await mapmd_search(query, "Florești", "ro"):
-            for candidate in _walk_dicts(item):
-                coords = _address_candidate(candidate, street, building)
-                if coords:
-                    return coords
-    return None
-
-
-@api_router.get("/geocode")
-async def geocode(street: str = Query(..., min_length=1), building: str = Query(..., min_length=1), city: str = Query("Florești")):
-    if normalize(city) != "floresti":
-        raise HTTPException(status_code=400, detail="Only Florești addresses are supported")
-    street, building = street.strip(), building.strip()
-    key = normalize(f"{street}|{building}|{city}")
-    if key in geocode_cache:
-        return geocode_cache[key]
-    queries = _geocode_queries(street, building)
-
-    # Prefer the configured map.md provider, which also supplies the displayed house list.
-    coords = await _geocode_mapmd(street, building, queries)
-    if coords:
-        lat, lon = coords
-        result = {"lat": lat, "lon": lon, "street": street, "building": building, "city": "Florești"}
-        geocode_cache[key] = result
-        return result
-
-    photon_throttled = False
-    try:
-        async with httpx.AsyncClient(timeout=10) as client:
-            for query in queries:
-                try:
-                    response = await client.get(PHOTON_URL, params={"q": query, "limit": 10, "lang": "ro"})
-                    if response.status_code == 429:
-                        photon_throttled = True
-                        continue
-                    response.raise_for_status()
-                    for feature in response.json().get("features", []):
-                        if isinstance(feature, dict):
-                            coords = photon_coordinates(feature, street, building)
-                            if coords:
-                                lat, lon = coords
-                                result = {"lat": lat, "lon": lon, "street": street, "building": building, "city": "Florești"}
-                                geocode_cache[key] = result
-                                return result
-                except (httpx.HTTPError, ValueError) as exc:
-                    logger.info("Photon query failed (%s): %s", query, exc)
-    except httpx.HTTPError as exc:
-        logger.info("Photon unavailable: %s", exc)
-
-    nominatim_throttled = False
-    try:
-        async with httpx.AsyncClient(timeout=12) as client:
-            for query in queries:
-                try:
-                    response = await client.get(
-                        NOMINATIM_URL,
-                        params={"q": query, "format": "jsonv2", "addressdetails": 1, "countrycodes": "md", "limit": 10, "accept-language": "ro"},
-                        headers={"User-Agent": "Navigator-MD/1.0 (address lookup)"},
-                    )
-                    if response.status_code in (429, 629):
-                        nominatim_throttled = True
-                        continue
-                    response.raise_for_status()
-                    candidates = response.json()
-                    if isinstance(candidates, list):
-                        for candidate in candidates:
-                            if isinstance(candidate, dict):
-                                coords = nominatim_coordinates(candidate, street, building)
-                                if coords:
-                                    lat, lon = coords
-                                    result = {"lat": lat, "lon": lon, "street": street, "building": building, "city": "Florești"}
-                                    geocode_cache[key] = result
-                                    return result
-                except (httpx.HTTPError, ValueError) as exc:
-                    logger.info("Nominatim query failed (%s): %s", query, exc)
-    except httpx.HTTPError as exc:
-        logger.info("Nominatim unavailable: %s", exc)
-
-    if photon_throttled and nominatim_throttled:
-        raise HTTPException(status_code=503, detail="Geocoding providers are temporarily busy; try again shortly")
-    raise HTTPException(status_code=404, detail="Exact house address not found in Florești")
-
-
-def build_instruction(step: dict[str, Any]) -> str:
-    maneuver = step.get("maneuver") or {}
-    kind, modifier, name = maneuver.get("type", ""), maneuver.get("modifier", ""), step.get("name", "")
-    directions = {"left": "налево", "right": "направо", "sharp left": "резко налево", "sharp right": "резко направо", "slight left": "слегка налево", "slight right": "слегка направо", "straight": "прямо", "uturn": "развернитесь"}
-    direction = directions.get(modifier, modifier)
-    if kind == "depart":
-        return f"Начните движение по {name}" if name else "Начните движение"
-    if kind == "arrive":
-        return "Вы прибыли в пункт назначения"
-    if kind == "turn":
-        return f"Поверните {direction} на {name}" if name else f"Поверните {direction}"
-    if kind in ("roundabout", "rotary"):
-        exit_number = maneuver.get("exit", 1)
-        return f"На круговом движении {exit_number}-й съезд на {name}" if name else f"На кругу {exit_number}-й съезд"
-    if kind == "continue":
-        return f"Продолжайте {direction} по {name}" if name else f"Продолжайте {direction}"
-    return f"Двигайтесь по {name}" if name else "Продолжайте движение"
-
-
-@api_router.post("/route")
-async def get_route(req: RouteRequest):
-    profiles = {"driving": "driving", "car": "driving", "walking": "walking", "foot": "walking", "cycling": "cycling"}
-    profile = profiles.get(req.profile.lower(), "driving")
-    coords = f"{req.from_lon},{req.from_lat};{req.to_lon},{req.to_lat}"
-    try:
-        async with httpx.AsyncClient(timeout=30) as client:
-            response = await client.get(f"{OSRM_BASE_URL}/route/v1/{profile}/{coords}", params={"steps": "true", "geometries": "geojson", "overview": "full", "annotations": "true"})
-            response.raise_for_status()
-            data = response.json()
-    except (httpx.HTTPError, ValueError) as exc:
-        logger.warning("OSRM route request failed: %s", exc)
-        raise HTTPException(status_code=502, detail="Routing provider unavailable") from exc
-    if data.get("code") != "Ok" or not data.get("routes"):
-        raise HTTPException(status_code=404, detail="No route found")
-    route = data["routes"][0]
-    steps = []
-    for leg in route.get("legs", []):
-        for step in leg.get("steps", []):
-            maneuver = step.get("maneuver") or {}
-            steps.append({"distance": step.get("distance", 0), "duration": step.get("duration", 0), "name": step.get("name", ""), "instruction": build_instruction(step), "type": maneuver.get("type"), "modifier": maneuver.get("modifier"), "location": maneuver.get("location"), "geometry": step.get("geometry")})
-    return {"distance": route.get("distance", 0), "duration": route.get("duration", 0), "geometry": route.get("geometry"), "steps": steps}
-
-
-@api_router.post("/search/save")
-async def save_search(query: str = Query(..., min_length=1)):
-    query = query.strip()
-    if not query:
-        raise HTTPException(status_code=400, detail="Query cannot be empty")
-    record = {"id": str(uuid.uuid4()), "query": query, "timestamp": datetime.now(timezone.utc)}
-    search_history.insert(0, record)
-    del search_history[100:]
-    if mongo_collection is not None:
-        try:
-            await mongo_collection.insert_one(record.copy())
-        except Exception as exc:
-            disable_mongo(str(exc))
-    return {"message": "Search saved", "id": record["id"]}
-
-
-@api_router.get("/search/history")
-async def get_search_history(limit: int = Query(20, ge=1, le=100)):
-    if mongo_collection is not None:
-        try:
-            cursor = mongo_collection.find({}, {"_id": 0}).sort("timestamp", -1).limit(limit)
-            history = []
-            async for record in cursor:
-                stamp = record.get("timestamp")
-                history.append({"id": record.get("id"), "query": record.get("query"), "timestamp": stamp.isoformat() if hasattr(stamp, "isoformat") else stamp})
-            return {"history": history}
-        except Exception as exc:
-            disable_mongo(str(exc))
-    return {"history": [{"id": r["id"], "query": r["query"], "timestamp": r["timestamp"].isoformat()} for r in search_history[:limit]]}
-
-
-@api_router.delete("/search/history/{search_id}")
-async def delete_search(search_id: str):
-    deleted = False
-    if mongo_collection is not None:
-        try:
-            result = await mongo_collection.delete_one({"id": search_id})
-            deleted = result.deleted_count > 0
-        except Exception as exc:
-            disable_mongo(str(exc))
-    old_size = len(search_history)
-    search_history[:] = [record for record in search_history if record["id"] != search_id]
-    deleted = deleted or len(search_history) < old_size
-    if not deleted:
-        raise HTTPException(status_code=404, detail="Search not found")
-    return {"message": "Search deleted"}
-
-
-app.include_router(api_router)
+async def _geocode_via_mapmd_mobile(street: str, building: str) -> tuple[float, float] | None:
+    wanted_street = normalize_street(street)
+    wanted_building = normalize(building)
