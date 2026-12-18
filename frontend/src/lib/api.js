@@ -35,21 +35,23 @@ function isFloresti(parentName) {
   return normalizeText(parentName).includes('floresti');
 }
 
-async function fetchJsonSmart(url) {
+async function fetchJsonSmart(targetUrl) {
   try {
-    const res = await fetch(url, { headers: { Accept: 'application/json' } });
+    const res = await fetch(targetUrl, { headers: { Accept: 'application/json' } });
     if (res.ok) return await res.json();
   } catch (e) {}
 
   try {
-    const proxy1 = 'https://allorigins.win' + encodeURIComponent(url);
-    const res = await fetch(proxy1);
+    const u1 = new URL('https://allorigins.win');
+    u1.searchParams.set('url', targetUrl);
+    const res = await fetch(u1.toString());
     if (res.ok) return await res.json();
   } catch (e) {}
 
   try {
-    const proxy2 = 'https://corsproxy.io' + encodeURIComponent(url);
-    const res = await fetch(proxy2);
+    const u2 = new URL('https://corsproxy.io');
+    u2.search = '?' + encodeURIComponent(targetUrl);
+    const res = await fetch(u2.toString());
     if (res.ok) return await res.json();
   } catch (e) {}
 
@@ -58,8 +60,10 @@ async function fetchJsonSmart(url) {
 
 export async function searchStreets(q, location = 'Florești') {
   const cleanQ = String(q || '').replace(/^(strada|str\.?|bulevardul|bd\.?)\s+/i, '').trim() || String(q || '').trim();
-  const url = MAPMD_SEARCH_URL + '?q=' + encodeURIComponent(cleanQ);
-  const data = await fetchJsonSmart(url);
+  const searchUrl = new URL(MAPMD_SEARCH_URL);
+  searchUrl.searchParams.set('q', cleanQ);
+
+  const data = await fetchJsonSmart(searchUrl.toString());
 
   if (data && Array.isArray(data.list)) {
     const results = [];
@@ -121,8 +125,9 @@ export async function geocodeBuilding(street, building, city = 'Florești') {
   if (streetId) {
     let buildings = buildingsCache[streetId];
     if (!buildings) {
-      const url = MAPMD_BUILDINGS_URL + '?street_id=' + encodeURIComponent(streetId);
-      const fetched = await fetchJsonSmart(url);
+      const bUrl = new URL(MAPMD_BUILDINGS_URL);
+      bUrl.searchParams.set('street_id', streetId);
+      const fetched = await fetchJsonSmart(bUrl.toString());
       if (Array.isArray(fetched)) {
         buildings = fetched;
         buildingsCache[streetId] = buildings;
@@ -233,3 +238,4 @@ export async function deleteSearch(searchId) {
     return null;
   }
 }
+
