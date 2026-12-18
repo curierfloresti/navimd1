@@ -36,13 +36,11 @@ function isFloresti(parentName) {
 }
 
 async function fetchJsonSmart(targetUrl) {
-  // 1. Cerere directă
   try {
     const res = await fetch(targetUrl, { headers: { Accept: 'application/json' } });
     if (res.ok) return await res.json();
   } catch (e) {}
 
-  // 2. Proxy AllOrigins (/get?url=...)
   try {
     const u1 = new URL('https://allorigins.win');
     u1.pathname = '/get';
@@ -56,7 +54,6 @@ async function fetchJsonSmart(targetUrl) {
     }
   } catch (e) {}
 
-  // 3. Proxy CorsProxy (?url)
   try {
     const u2 = new URL('https://corsproxy.io');
     u2.search = '?' + encodeURIComponent(targetUrl);
@@ -117,6 +114,36 @@ export async function searchStreets(q, location = 'Florești') {
   }
 }
 
+export async function getStreetBuildings(streetId, streetName) {
+  let id = String(streetId || '');
+  const streetKey = normalizeStreet(streetName);
+
+  if (!id || id.startsWith('floresti-')) {
+    id = streetIdCache[streetKey] || '';
+    if (!id && streetName) {
+      const sRes = await searchStreets(streetName, 'Florești');
+      const match = (sRes.results || []).find((r) => normalizeStreet(r.name) === streetKey);
+      if (match && match.id && !String(match.id).startsWith('floresti-')) {
+        id = String(match.id);
+      }
+    }
+  }
+
+  if (!id || id.startsWith('floresti-')) return [];
+
+  if (!buildingsCache[id]) {
+    const bUrl = new URL(MAPMD_BUILDINGS_URL);
+    bUrl.searchParams.set('street_id', id);
+    const fetched = await fetchJsonSmart(bUrl.toString());
+    if (Array.isArray(fetched)) {
+      buildingsCache[id] = fetched;
+    }
+  }
+
+  const list = buildingsCache[id] || [];
+  return list.map((b) => String(b.name || '')).filter(Boolean);
+}
+
 export async function geocodeBuilding(street, building, city = 'Florești') {
   const streetKey = normalizeStreet(street);
   const wantedBuilding = normalizeText(building);
@@ -172,7 +199,8 @@ export async function getRoute(fromLat, fromLon, toLat, toLon, profile = 'drivin
   return data;
 }
 
-const OSM_TILE_URL = ['https://openstreetmap.org', '{z}', '{x}', '{y}.png'].join('/');
+const TILE_HOST = 'https://openstreetmap.org';
+const OSM_TILE_URL = [TILE_HOST, '{z}', '{x}', '{y}.png'].join('/');
 
 const FALLBACK_STYLE_URL = {
   version: 8,
@@ -219,13 +247,11 @@ export function haversine(lat1, lon1, lat2, lon2) {
   return 2 * R * Math.asin(Math.sqrt(a));
 }
 
-// ===== ISTORIC CĂUTĂRI =====
 export async function saveSearch(query) {
   try {
     const { data } = await api.post('/search/save', null, { params: { query } });
     return data;
   } catch (err) {
-    console.warn('Failed to save search:', err);
     return null;
   }
 }
@@ -235,7 +261,6 @@ export async function getSearchHistory(limit = 20) {
     const { data } = await api.get('/search/history', { params: { limit } });
     return data.history || [];
   } catch (err) {
-    console.warn('Failed to get search history:', err);
     return [];
   }
 }
@@ -245,7 +270,6 @@ export async function deleteSearch(searchId) {
     const { data } = await api.delete('/search/history/' + searchId);
     return data;
   } catch (err) {
-    console.warn('Failed to delete search:', err);
     return null;
   }
 }
