@@ -271,3 +271,164 @@ async def _geocode_via_mapmd_mobile(street: str, building: str) -> tuple[float, 
     wanted_building = normalize(building)
 
     for item in await mapmd_search(street):
+
+        if not isinstance(item, dict):
+            continue
+        parent = item.get("parent_name") or item.get("city") or item.get("locality") or ""
+        if not _is_floresti_parent(parent):
+            continue
+        if normalize_street(item.get("name")) != wanted_street:
+            continue
+        street_id = str(item.get("id") or "")
+        if not street_id:
+            continue
+        buildings = await mapmd_buildings_by_street_id(street_id)
+        for b in buildings:
+            if normalize(b.get("name")) == wanted_building:
+                lat_lon = b.get("lat_lon")
+                if isinstance(lat_lon, list) and len(lat_lon) >= 2:
+                    lat = float(lat_lon.pop(0))
+                    lon = float(lat_lon.pop(0))
+                    if in_floresti(lat, lon):
+                        return lat, lon
+    return None
+
+
+@api_router.get("/geocode")
+async def geocode(street: str = Query(..., min_length=1), building: str = Query(..., min_length=1), city: str = Query("Florești")):
+    if not _is_floresti_parent(city):
+        raise HTTPException(status_code=400, detail="Only Florești addresses are supported")
+    street, building = street.strip(), building.strip()
+    key = normalize(f"{street}|{building}|{city}")
+    if key in geocode_cache:
+        return geocode_cache[key]
+
+    coords = await _geocode_via_mapmd_mobile(street, building)
+    if coords:
+        lat, lon = coords
+        result = {"lat": lat, "lon": lon, "street": street, "building": building, "city": "Florești"}
+        geocode_cache[key] = result
+        return result
+
+    raise HTTPException(status_code=404, detail="Numărul casei nu a fost găsit pe această stradă în Florești")
+
+
+def build_instruction(step: dict[str, Any]) -> str:
+    maneuver = step.get("maneuver") or {}
+    kind, modifier, name = maneuver.get("type", ""), maneuver.get("modifier", ""), step.get("name", "")
+    directions = {
+        "left": "налево",
+        "right": "направо",
+        "sharp left": "резко налево",
+        "sharp right": "резко направо",
+        "slight left": "слегка налево",
+        "slight right": "слегка направо",
+        "straight": "прямо",
+        "uturn": "развернитесь",
+    }
+    direction = directions.get(modifier, modifier)
+    if kind == "depart":
+        return f"Начните движение по {name}" if name else "Начните движение"
+    if kind == "arrive":
+        return "Вы прибыли в пункт назначения"
+    if kind == "turn":
+        return f"Поверните {direction} на {name}" if name else f"Поверните {direction}"
+    if kind in ("roundabout", "rotary"):
+        exit_number = maneuver.get("exit", 1)
+        return f"На круговом движении {exit_number}-й съезд на {name}" if name else f"На кругу {exit_number}-й съезд"
+    if kind == "continue":
+        return f"Продолжайте {direction} по {name}" if name else f"Продолжайте {direction}"
+    return f"Двигайтесь по {name}" if name else "Продолжайте движение"
+
+
+@api_router.post("/route")
+async def get_route(req: RouteRequest):
+    profiles = {"driving": "driving", "car": "driving", "walking": "walking", "foot": "walking", "cycling": "cycling"}
+    profile = profiles.get(req.profile.lower(), "driving")
+    coords = f"{req.from_lon},{req.from_lat};{req.to_lon},{req.to_lat}"
+    params = {"steps": "true", "geometries": "geojson", "overview": "full", "annotations": "true"}
+
+    data = None
+    for base_url in (MAPMD_ROUTE_URL, f"{OSRM_BASE_URL}/route/v1"):
+        try:
+            async with httpx.AsyncClient(timeout=20, headers=MAPMD_HEADERS) as client:
+                response = await client.get(f"{base_url}/{profile}/{coords}", params=params)
+                response.raise_for_status()
+                candidate = response.json()
+                routes_list = candidate.get("routes")
+                if candidate.get("code") == "Ok" and isinstance(routes_list, list) and len(routes_list) > 0:
+                    data = candidate
+                    break
+        except (httpx.HTTPError, ValueError) as exc:
+            logger.warning("Route provider %s failed: %s", base_url, exc)
+
+    if not data:
+        raise HTTPException(status_code=502, detail="Routing provider unavailable")
+
+    route = data["routes"].pop(0)
+    steps = list()
+    for leg in route.get("legs", list()):
+        for step in leg.get("steps", list()):
+            maneuver = step.get("maneuver") or {}
+            steps.append({
+                "distance": step.get("distance", 0),
+                "duration": step.get("duration", 0),
+                "name": step.get("name", ""),
+                "instruction": build_instruction(step),
+                "type": maneuver.get("type"),
+                "modifier": maneuver.get("modifier"),
+                "location": maneuver.get("location"),
+                "geometry": step.get("geometry"),
+            })
+    return {"distance": route.get("distance", 0), "duration": route.get("duration", 0), "geometry": route.get("geometry"), "steps": steps}
+
+
+@api_router.post("/search/save")
+async def save_search(query: str = Query(..., min_length=1)):
+    query = query.strip()
+    if not query:
+        raise HTTPException(status_code=400, detail="Query cannot be empty")
+    record = {"id": str(uuid.uuid4()), "query": query, "timestamp": datetime.now(timezone.utc)}
+    search_history.insert(0, record)
+    del search_history[100:]
+    if mongo_collection is not None:
+        try:
+            await mongo_collection.insert_one(record.copy())
+        except Exception as exc:
+            disable_mongo(str(exc))
+    return {"message": "Search saved", "id": record["id"]}
+
+
+@api_router.get("/search/history")
+async def get_search_history(limit: int = Query(20, ge=1, le=100)):
+    if mongo_collection is not None:
+        try:
+            cursor = mongo_collection.find({}, {"_id": 0}).sort("timestamp", -1).limit(limit)
+            history = list()
+            async for record in cursor:
+                stamp = record.get("timestamp")
+                history.append({"id": record.get("id"), "query": record.get("query"), "timestamp": stamp.isoformat() if hasattr(stamp, "isoformat") else stamp})
+            return {"history": history}
+        except Exception as exc:
+            disable_mongo(str(exc))
+    return {"history": [{"id": r["id"], "query": r["query"], "timestamp": r["timestamp"].isoformat()} for r in search_history[:limit]]}
+
+
+@api_router.delete("/search/history/{search_id}")
+async def delete_search(search_id: str):
+    deleted = False
+    if mongo_collection is not None:
+        try:
+            result = await mongo_collection.delete_one({"id": search_id})
+            deleted = result.deleted_count > 0
+        except Exception as exc:
+            disable_mongo(str(exc))
+    old_size = len(search_history)
+    search_history[:] = [record for record in search_history if record["id"] != search_id]
+    deleted = deleted or len(search_history) < old_size
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Search not found")
+    return {"message": "Search deleted"}
+
+
+app.include_router(api_router)
