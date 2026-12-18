@@ -26,19 +26,16 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-MAPMD_API_KEY = os.getenv("MAPMD_API_KEY", "").strip()
 MAPMD_SEARCH_URL = "https://map.md"
 MAPMD_BUILDINGS_URL = "https://map.md"
 MAPMD_ROUTE_URL = "https://map.md"
-PHOTON_URL = "https://photon.komoot.io/api/"
-NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
-OSRM_BASE_URL = "https://router.project-osrm.org"
+OSRM_BASE_URL = "https://project-osrm.org"
 FLORESTI_CENTER = (47.89286, 28.29854)
 MAX_FLORESTI_DISTANCE_METERS = 5000
 
 MAPMD_HEADERS = {
     "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
-    "Referer": "https://map.md/",
+    "Referer": "https://map.md",
     "Accept": "application/json",
 }
 
@@ -137,8 +134,7 @@ def in_floresti(lat: float, lon: float) -> bool:
 
 
 def _is_floresti_parent(parent: Any) -> bool:
-    norm = normalize(parent)
-    return "floresti" in norm
+    return "floresti" in normalize(parent)
 
 
 async def mapmd_search(query: str) -> list[dict[str, Any]]:
@@ -185,8 +181,16 @@ async def root():
 @api_router.get("/map_style")
 async def map_style():
     return {
-        "version": 8, "name": "osm-style",
-        "sources": {"osm": {"type": "raster", "tiles": ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], "tileSize": 256, "attribution": "© OpenStreetMap contributors"}},
+        "version": 8,
+        "name": "osm-style",
+        "sources": {
+            "osm": {
+                "type": "raster",
+                "tiles": ["https://openstreetmap.org{z}/{x}/{y}.png"],
+                "tileSize": 256,
+                "attribution": "© OpenStreetMap contributors",
+            }
+        },
         "layers": [{"id": "osm-tiles", "type": "raster", "source": "osm", "minzoom": 0, "maxzoom": 19}],
     }
 
@@ -263,3 +267,7 @@ async def get_buildings(street_name: str = Query(...), city: str = Query("Flore�
 async def _geocode_via_mapmd_mobile(street: str, building: str) -> tuple[float, float] | None:
     wanted_street = normalize_street(street)
     wanted_building = normalize(building)
+
+    for item in await mapmd_search(street):
+        if not isinstance(item, dict):
+            continue
