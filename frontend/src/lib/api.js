@@ -36,18 +36,27 @@ function isFloresti(parentName) {
 }
 
 async function fetchJsonSmart(targetUrl) {
+  // 1. Cerere directă
   try {
     const res = await fetch(targetUrl, { headers: { Accept: 'application/json' } });
     if (res.ok) return await res.json();
   } catch (e) {}
 
+  // 2. Proxy AllOrigins (/get?url=...)
   try {
     const u1 = new URL('https://allorigins.win');
+    u1.pathname = '/get';
     u1.searchParams.set('url', targetUrl);
     const res = await fetch(u1.toString());
-    if (res.ok) return await res.json();
+    if (res.ok) {
+      const wrapped = await res.json();
+      if (wrapped && wrapped.contents) {
+        return JSON.parse(wrapped.contents);
+      }
+    }
   } catch (e) {}
 
+  // 3. Proxy CorsProxy (?url)
   try {
     const u2 = new URL('https://corsproxy.io');
     u2.search = '?' + encodeURIComponent(targetUrl);
@@ -163,12 +172,14 @@ export async function getRoute(fromLat, fromLon, toLat, toLon, profile = 'drivin
   return data;
 }
 
+const OSM_TILE_URL = ['https://openstreetmap.org', '{z}', '{x}', '{y}.png'].join('/');
+
 const FALLBACK_STYLE_URL = {
   version: 8,
   sources: {
     osm: {
       type: 'raster',
-      tiles: ['https://openstreetmap.org{z}/{x}/{y}.png'],
+      tiles: [OSM_TILE_URL],
       tileSize: 256,
       attribution: '© OpenStreetMap contributors',
     },
@@ -238,4 +249,3 @@ export async function deleteSearch(searchId) {
     return null;
   }
 }
-
