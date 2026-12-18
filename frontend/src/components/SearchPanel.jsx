@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Building2, ChevronRight, MapPin, Search, X } from 'lucide-react';
-import { deleteSearch, geocodeBuilding, getSearchHistory, getStreetBuildings, saveSearch, searchStreets } from '../lib/api';
+import { deleteSearch, geocodeBuilding, getSearchHistory, saveSearch, searchStreets } from '../lib/api';
 import { addAddressToCache, getCache, removeFromCache } from '../lib/searchCache';
 import { getCachedGeocode, setGeocodeCache } from '../lib/geocodeCache';
 
@@ -10,6 +10,7 @@ const MANUAL_COORDS = {
   '25': { lat: 47.90479, lon: 28.29035 },
   '67': { lat: 47.90616, lon: 28.28910 },
 };
+// User-confirmed point for the circled building.
 const MIHAI_VITEAZUL_9 = { lat: 47.8946761, lon: 28.3107701 };
 const FLORESTI_CENTER = { lat: 47.89286, lon: 28.29854 };
 const MAX_GEOCODE_DISTANCE_METERS = 4000;
@@ -36,6 +37,8 @@ function getLocality(result) {
     (typeof address === 'string' ? address : address?.city || address?.town || address?.village || address?.municipality);
 }
 
+// Geocoders commonly return either {lat, lon}, GeoJSON coordinates [lon, lat],
+// or a nested result/geometry. Normalize these shapes before validating.
 function extractCoordinates(result, depth = 0) {
   if (!result || depth > 4) return null;
   if (Array.isArray(result)) {
@@ -66,6 +69,7 @@ function extractCoordinates(result, depth = 0) {
 function isFlorestiResult(result, coordinates) {
   if (!coordinates || !isFlorestiCoordinate(coordinates.lat, coordinates.lon)) return false;
   const locality = getLocality(coordinates.source) || getLocality(result);
+  // When the geocoder provides a locality, reject explicit non-Florești matches.
   return !locality || normalize(locality).includes(normalize(PRIORITY_CITY));
 }
 
@@ -77,7 +81,6 @@ export default function SearchPanel({ onSelectDestination }) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [loadingBuildings, setLoadingBuildings] = useState(false);
   const [results, setResults] = useState([]);
   const [selectedStreet, setSelectedStreet] = useState(null);
   const [error, setError] = useState(null);
@@ -131,8 +134,9 @@ export default function SearchPanel({ onSelectDestination }) {
       try {
         const data = await searchStreets(query, PRIORITY_CITY);
         if (controller.signal.aborted) return;
+        // The API location parameter alone is not a filter; exclude all other towns.
         const items = (data.results || []).filter((item) => item.type === 'street')
-          .filter((item) => normalize(item.parent_name).includes(normalize(PRIORITY_CITY)))
+          .filter((item) => normalize(item.parent_name) === normalize(PRIORITY_CITY))
           .map((item) => item.name === 'str. 9 Mai' ? { ...item, name: 'Strada 9 Mai' } : item);
         setResults(items);
         setError(items.length ? null : 'Nu am găsit această stradă în Florești.');
@@ -152,27 +156,15 @@ export default function SearchPanel({ onSelectDestination }) {
     return () => { clearTimeout(debounceRef.current); controller.abort(); };
   }, [q]);
 
-  const handleStreetClick = async (street) => {
-    const normalizedStreet = street.name === 'str. 9 Mai' ? { ...street, name: 'Strada 9 Mai' } : street;
-    setSelectedStreet(normalizedStreet);
+  const handleStreetClick = (street) => {
+    setSelectedStreet(street.name === 'str. 9 Mai' ? { ...street, name: 'Strada 9 Mai' } : street);
     setCachedAddresses([]);
     setShowCacheOnFocus(false);
     setError(null);
-
-    if (!normalizedStreet.buildings || normalizedStreet.buildings.length === 0) {
-      setLoadingBuildings(true);
-      try {
-        const freshBuildings = await getStreetBuildings(normalizedStreet.id, normalizedStreet.name);
-        if (freshBuildings.length > 0) {
-          setSelectedStreet((prev) => prev ? { ...prev, buildings: freshBuildings, count: freshBuildings.length } : prev);
-        }
-      } finally {
-        setLoadingBuildings(false);
-      }
-    }
   };
 
   const resolveAddress = async (street, building, cachedItem = null) => {
+    // Use existing cache only when it is within the Florești area.
     if (cachedItem?.lat != null && cachedItem?.lon != null && isFlorestiCoordinate(cachedItem.lat, cachedItem.lon)) {
       return { lat: Number(cachedItem.lat), lon: Number(cachedItem.lon) };
     }
@@ -182,7 +174,6 @@ export default function SearchPanel({ onSelectDestination }) {
     const result = await geocodeBuilding(street, building, PRIORITY_CITY);
     const coordinates = extractCoordinates(result);
     if (!isFlorestiResult(result, coordinates)) return null;
-    setGeocodeCache(street, building, PRIORITY_CITY, coordinates.lat, coordinates.lon);
     return { lat: coordinates.lat, lon: coordinates.lon };
   };
 
@@ -222,6 +213,7 @@ export default function SearchPanel({ onSelectDestination }) {
         return;
       }
     }
+    // Never use a generic city center/street centroid for a house destination.
     if (!coordinates || !isFlorestiCoordinate(coordinates.lat, coordinates.lon)) {
       setError('Nu am găsit o poziție validă pentru casa selectată în Florești. Verifică serviciul de geocodare.');
       return;
@@ -242,3 +234,46 @@ export default function SearchPanel({ onSelectDestination }) {
   };
   const handleDeleteHistoryItem = async (id) => { await deleteSearch(id); loadHistory(); };
   const handleDeleteCacheItem = (address) => {
+    removeFromCache(address);
+    setCachedAddresses((items) => items.filter((item) => item.address !== address));
+  };
+
+  return (
+    <div className="absolute top-3 left-3 right-3 z-30">
+      <div className="bg-white/30 backdrop-blur-sm border border-white/40 rounded-xl flex items-center px-3 py-2 gap-2">
+        {selectedStreet ? <button onClick={() => { setSelectedStreet(null); setError(null); }} className="text-black/70"><ArrowLeft size={20} /></button> : <Search size={20} className="text-black/70" />}
+        <input ref={inputRef} type="text" value={selectedStreet ? `${selectedStreet.name}, ${PRIORITY_CITY}` : q} onChange={handleInputChange} onFocus={handleInputFocus} placeholder={selectedStreet ? 'Выберите номер дома...' : 'Поиск улицы...'} className="flex-1 outline-none text-black placeholder:text-black/50 bg-transparent" />
+        {(q || selectedStreet) && <button onClick={reset} className="text-black/50"><X size={18} /></button>}
+      </div>
+      {(open || selectedStreet) && <div className="mt-2 bg-white/30 backdrop-blur-sm border border-white/40 rounded-xl max-h-[60vh] overflow-auto">
+        {!selectedStreet && <>
+          {showCacheOnFocus && cachedAddresses.length > 0 && !q.trim() && <div>
+            <div className="px-3 py-2 text-[12px] font-semibold text-black/70 border-b border-white/30">📍 Adrese recente</div>
+            {cachedAddresses.map((item, index) => <div key={`cache-${index}`} className="flex items-center justify-between px-3 py-2 border-b border-white/30">
+              <button onClick={() => selectCachedAddress(item)} className="flex-1 text-left"><div className="font-medium text-black">{item.address}</div><div className="text-[10px] text-black/50">{item.validated ? '✓' : ''}</div></button>
+              <button onClick={() => handleDeleteCacheItem(item.address)} className="text-black/40"><X size={14} /></button>
+            </div>)}
+          </div>}
+          {q.trim().length >= 2 && <>
+            {loading && <div className="px-4 py-3 text-black/70">Caut...</div>}
+            {error && <div className="px-4 py-3 text-red-700">{error}</div>}
+            {!loading && !error && results.length === 0 && <div className="px-4 py-3 text-black/70">Nu există rezultate în Florești.</div>}
+            {results.map((street) => <button key={street.id} onClick={() => handleStreetClick(street)} className="w-full text-left px-3 py-2.5 flex gap-3 border-b border-white/30 bg-amber-50/30">
+              <div className="w-9 h-9 rounded-full bg-amber-500/70 flex items-center justify-center text-white"><MapPin size={18} /></div>
+              <div className="flex-1"><div className="text-black font-medium">{street.name}<span className="text-amber-600 text-xs ml-2">⭐</span></div><div className="text-black/60 text-xs">Florești · {street.count} case</div></div><ChevronRight size={16} className="text-black/40" />
+            </button>)}
+          </>}
+          {q.trim().length === 1 && searchHistory.length > 0 && <div>
+            <div className="px-3 py-2 text-[12px] font-semibold text-black/70 border-b border-white/30">📜 Căutări recente</div>
+            {searchHistory.map((item) => <div key={item.id} className="flex items-center justify-between px-3 py-2 border-b border-white/30"><button onClick={() => setQ(item.query)} className="flex-1 text-left text-black">{item.query}</button><button onClick={() => handleDeleteHistoryItem(item.id)} className="text-black/40"><X size={14} /></button></div>)}
+          </div>}
+        </>}
+        {selectedStreet && <div className="p-3">
+          {error && <div className="text-red-700 mb-2">{error}</div>}
+          <div className="text-black font-bold mb-2">Выберите номер дома ({selectedStreet.buildings?.length || 0}):</div>
+          <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">{(selectedStreet.buildings || []).map((building) => <button key={building} onClick={() => handleBuildingClick(building)} className="px-2 py-3 rounded-xl bg-white/40 border border-white/50 text-black font-bold flex justify-center gap-1"><Building2 size={13} className="text-black/60" /> {building}</button>)}</div>
+        </div>}
+      </div>}
+    </div>
+  );
+}
