@@ -1,13 +1,13 @@
 import axios from 'axios';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL || '';
-export const API = `${BACKEND_URL}/api`;
+export const API = BACKEND_URL + '/api';
 
 export const api = axios.create({ baseURL: API, timeout: 45000 });
 
 const MAPMD_HOST = 'https://map.md';
-const MAPMD_SEARCH_URL = `${MAPMD_HOST}/api/companies/webmap/map_company_search`;
-const MAPMD_BUILDINGS_URL = `${MAPMD_HOST}/api/companies/webmap/map_get_buildings_mobile`;
+const MAPMD_SEARCH_URL = MAPMD_HOST + '/api/companies/webmap/map_company_search';
+const MAPMD_BUILDINGS_URL = MAPMD_HOST + '/api/companies/webmap/map_get_buildings_mobile';
 
 const buildingsCache = {};
 const streetIdCache = {};
@@ -42,8 +42,14 @@ async function fetchJsonSmart(url) {
   } catch (e) {}
 
   try {
-    const proxyUrl = `https://corsproxy.io{encodeURIComponent(url)}`;
-    const res = await fetch(proxyUrl);
+    const proxy1 = 'https://allorigins.win' + encodeURIComponent(url);
+    const res = await fetch(proxy1);
+    if (res.ok) return await res.json();
+  } catch (e) {}
+
+  try {
+    const proxy2 = 'https://corsproxy.io' + encodeURIComponent(url);
+    const res = await fetch(proxy2);
     if (res.ok) return await res.json();
   } catch (e) {}
 
@@ -52,7 +58,7 @@ async function fetchJsonSmart(url) {
 
 export async function searchStreets(q, location = 'Florești') {
   const cleanQ = String(q || '').replace(/^(strada|str\.?|bulevardul|bd\.?)\s+/i, '').trim() || String(q || '').trim();
-  const url = `${MAPMD_SEARCH_URL}?q=${encodeURIComponent(cleanQ)}`;
+  const url = MAPMD_SEARCH_URL + '?q=' + encodeURIComponent(cleanQ);
   const data = await fetchJsonSmart(url);
 
   if (data && Array.isArray(data.list)) {
@@ -76,7 +82,7 @@ export async function searchStreets(q, location = 'Florești') {
       const buildings = Array.isArray(item.buildings) ? item.buildings : [];
       results.push({
         ...item,
-        id: id || `floresti-${key}`,
+        id: id || ('floresti-' + key),
         name,
         parent_name: 'Florești',
         type: 'street',
@@ -90,7 +96,6 @@ export async function searchStreets(q, location = 'Florești') {
     }
   }
 
-  // Rezervă prin backend dacă cererea directă e indisponibilă
   try {
     const { data: fallbackData } = await api.get('/search', { params: { q, location, lang: 'ro' } });
     return fallbackData;
@@ -116,7 +121,7 @@ export async function geocodeBuilding(street, building, city = 'Florești') {
   if (streetId) {
     let buildings = buildingsCache[streetId];
     if (!buildings) {
-      const url = `${MAPMD_BUILDINGS_URL}?street_id=${encodeURIComponent(streetId)}`;
+      const url = MAPMD_BUILDINGS_URL + '?street_id=' + encodeURIComponent(streetId);
       const fetched = await fetchJsonSmart(url);
       if (Array.isArray(fetched)) {
         buildings = fetched;
@@ -158,7 +163,7 @@ const FALLBACK_STYLE_URL = {
   sources: {
     osm: {
       type: 'raster',
-      tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+      tiles: ['https://openstreetmap.org{z}/{x}/{y}.png'],
       tileSize: 256,
       attribution: '© OpenStreetMap contributors',
     },
@@ -174,17 +179,17 @@ export const STYLE_URL = process.env.REACT_APP_MAP_STYLE_URL
 
 export function formatDistance(m) {
   if (m == null) return '';
-  if (m < 1000) return `${Math.round(m)} м`;
-  return `${(m / 1000).toFixed(m < 10000 ? 1 : 0)} км`;
+  if (m < 1000) return Math.round(m) + ' м';
+  return (m / 1000).toFixed(m < 10000 ? 1 : 0) + ' км';
 }
 
 export function formatDuration(s) {
   if (s == null) return '';
   const mins = Math.round(s / 60);
-  if (mins < 60) return `${mins} мин`;
+  if (mins < 60) return mins + ' мин';
   const h = Math.floor(mins / 60);
   const m = mins % 60;
-  return `${h} ч ${m} мин`;
+  return h + ' ч ' + m + ' мин';
 }
 
 export function haversine(lat1, lon1, lat2, lon2) {
@@ -221,7 +226,7 @@ export async function getSearchHistory(limit = 20) {
 
 export async function deleteSearch(searchId) {
   try {
-    const { data } = await api.delete(`/search/history/${searchId}`);
+    const { data } = await api.delete('/search/history/' + searchId);
     return data;
   } catch (err) {
     console.warn('Failed to delete search:', err);
