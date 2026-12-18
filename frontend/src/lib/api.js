@@ -1,24 +1,155 @@
 import axios from 'axios';
 
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
+const BACKEND_URL = process.env.REACT_APP_BACKEND_URL || '';
 export const API = `${BACKEND_URL}/api`;
 
 export const api = axios.create({ baseURL: API, timeout: 45000 });
 
+const MAPMD_HOST = 'https://map.md';
+const MAPMD_SEARCH_URL = `${MAPMD_HOST}/api/companies/webmap/map_company_search`;
+const MAPMD_BUILDINGS_URL = `${MAPMD_HOST}/api/companies/webmap/map_get_buildings_mobile`;
+
+const buildingsCache = {};
+const streetIdCache = {};
+
+function normalizeText(value) {
+  return String(value || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/ş/g, 's')
+    .replace(/ţ/g, 't')
+    .replace(/[^a-z0-9]+/g, '');
+}
+
+function normalizeStreet(value) {
+  const text = normalizeText(value);
+  const prefixes = ['strada', 'str', 'street', 'bulevardul', 'bd', 'bulevard', 'ulita', 'ul'];
+  for (const p of prefixes) {
+    if (text.startsWith(p)) return text.slice(p.length);
+  }
+  return text;
+}
+
+function isFloresti(parentName) {
+  return normalizeText(parentName).includes('floresti');
+}
+
+async function fetchJsonSmart(url) {
+  try {
+    const res = await fetch(url, { headers: { Accept: 'application/json' } });
+    if (res.ok) return await res.json();
+  } catch (e) {}
+
+  try {
+    const proxyUrl = `https://corsproxy.io{encodeURIComponent(url)}`;
+    const res = await fetch(proxyUrl);
+    if (res.ok) return await res.json();
+  } catch (e) {}
+
+  return null;
+}
+
 export async function searchStreets(q, location = 'Florești') {
-  const { data } = await api.get('/search', { params: { q, location, lang: 'ro' } });
+  const cleanQ = String(q || '').replace(/^(strada|str\.?|bulevardul|bd\.?)\s+/i, '').trim() || String(q || '').trim();
+  const url = `${MAPMD_SEARCH_URL}?q=${encodeURIComponent(cleanQ)}`;
+  const data = await fetchJsonSmart(url);
+
+  if (data && Array.isArray(data.list)) {
+    const results = [];
+    const seen = new Set();
+
+    for (const item of data.list) {
+      if (!item || (item.type && item.type !== 'street')) continue;
+      const parent = item.parent_name || item.city || item.locality || '';
+      if (!isFloresti(parent)) continue;
+
+      const name = String(item.name || '').trim();
+      if (!name) continue;
+      const key = normalizeStreet(name);
+      if (seen.has(key)) continue;
+      seen.add(key);
+
+      const id = String(item.id || '');
+      if (id) streetIdCache[key] = id;
+
+      const buildings = Array.isArray(item.buildings) ? item.buildings : [];
+      results.push({
+        ...item,
+        id: id || `floresti-${key}`,
+        name,
+        parent_name: 'Florești',
+        type: 'street',
+        buildings,
+        count: buildings.length,
+      });
+    }
+
+    if (results.length > 0) {
+      return { results, priority_city: 'Florești' };
+    }
+  }
+
+  // Rezervă prin backend dacă cererea directă e indisponibilă
+  try {
+    const { data: fallbackData } = await api.get('/search', { params: { q, location, lang: 'ro' } });
+    return fallbackData;
+  } catch (err) {
+    return { results: [], priority_city: 'Florești' };
+  }
+}
+
+export async function geocodeBuilding(street, building, city = 'Florești') {
+  const streetKey = normalizeStreet(street);
+  const wantedBuilding = normalizeText(building);
+  let streetId = streetIdCache[streetKey];
+
+  if (!streetId) {
+    const searchRes = await searchStreets(street, city);
+    const match = (searchRes.results || []).find((r) => normalizeStreet(r.name) === streetKey);
+    if (match && match.id && !String(match.id).startsWith('floresti-')) {
+      streetId = String(match.id);
+      streetIdCache[streetKey] = streetId;
+    }
+  }
+
+  if (streetId) {
+    let buildings = buildingsCache[streetId];
+    if (!buildings) {
+      const url = `${MAPMD_BUILDINGS_URL}?street_id=${encodeURIComponent(streetId)}`;
+      const fetched = await fetchJsonSmart(url);
+      if (Array.isArray(fetched)) {
+        buildings = fetched;
+        buildingsCache[streetId] = buildings;
+      }
+    }
+
+    if (Array.isArray(buildings)) {
+      const found = buildings.find((b) => normalizeText(b.name) === wantedBuilding);
+      if (found && Array.isArray(found.lat_lon) && found.lat_lon.length >= 2) {
+        return {
+          lat: Number(found.lat_lon[0]),
+          lon: Number(found.lat_lon[1]),
+          street,
+          building,
+          city: 'Florești',
+        };
+      }
+    }
+  }
+
+  const { data } = await api.get('/geocode', { params: { street, building, city } });
   return data;
 }
 
 export async function getRoute(fromLat, fromLon, toLat, toLon, profile = 'driving') {
   const { data } = await api.post('/route', {
-    from_lat: fromLat, from_lon: fromLon, to_lat: toLat, to_lon: toLon, profile,
+    from_lat: fromLat,
+    from_lon: fromLon,
+    to_lat: toLat,
+    to_lon: toLon,
+    profile,
   });
-  return data;
-}
-
-export async function geocodeBuilding(street, building, city = 'Florești') {
-  const { data } = await api.get('/geocode', { params: { street, building, city } });
   return data;
 }
 
@@ -58,12 +189,12 @@ export function formatDuration(s) {
 
 export function haversine(lat1, lon1, lat2, lon2) {
   const R = 6371000;
-  const toRad = (d) => d * Math.PI / 180;
+  const toRad = (d) => (d * Math.PI) / 180;
   const dLat = toRad(lat2 - lat1);
   const dLon = toRad(lon2 - lon1);
-  const a = Math.sin(dLat / 2) ** 2 +
-            Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
-            Math.sin(dLon / 2) ** 2;
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(a));
 }
 
