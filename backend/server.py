@@ -218,6 +218,63 @@ def nominatim_coordinates(item: dict[str, Any], street: str, building: str) -> t
     return _address_candidate(item, street, building)
 
 
+PHOTON_HEADERS = {"User-Agent": "Navigator-MD/1.0 (address lookup)"}
+
+
+def _is_street_feature(feature: dict[str, Any]) -> bool:
+    props = feature.get("properties") if isinstance(feature.get("properties"), dict) else {}
+    if props.get("osm_key") == "highway":
+        return props.get("osm_value") not in ("bus_stop", "turning_circle", "crossing", "traffic_signals", "street_lamp")
+    name = normalize(props.get("name") or "")
+    return any(name.startswith(prefix) for prefix in ("strada", "bulevardul", "bd", "bulevard"))
+
+
+async def photon_streets(query: str) -> list[dict[str, Any]]:
+    """Fallback street search for partial queries (map.md needs full street names)."""
+    query = query.strip()
+    if len(query) < 2:
+        return []
+    variants = [f"{query}, Florești, Moldova"]
+    normalized_query = normalize(query)
+    if normalized_query.startswith("str") and not normalized_query.startswith("strada"):
+        stripped = re.sub(r"^(str\.?|strada)\s*", "", query, flags=re.IGNORECASE)
+        variants.append(f"Strada {stripped}, Florești")
+    elif not any(normalized_query.startswith(prefix) for prefix in ("strada", "str", "bulevardul", "bd", "bulevard", "ulita", "ul")):
+        variants.append(f"Strada {query}, Florești")
+    wanted = normalize_street(query)
+    results: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    try:
+        async with httpx.AsyncClient(timeout=8) as client:
+            for variant in dict.fromkeys(variants):
+                try:
+                    response = await client.get(
+                        PHOTON_URL,
+                        params={"q": variant, "limit": 15, "lat": FLORESTI_CENTER[0], "lon": FLORESTI_CENTER[1]},
+                        headers=PHOTON_HEADERS,
+                    )
+                    response.raise_for_status()
+                    features = response.json().get("features", [])
+                except (httpx.HTTPError, ValueError) as exc:
+                    logger.info("Photon street search failed (%s): %s", variant, exc)
+                    continue
+                for feature in features:
+                    if not isinstance(feature, dict) or not _is_street_feature(feature):
+                        continue
+                    props = feature.get("properties") if isinstance(feature.get("properties"), dict) else {}
+                    if normalize(props.get("city") or props.get("district") or "") != "floresti":
+                        continue
+                    name = str(props.get("name") or "").strip()
+                    key = normalize_street(name)
+                    if not key or key in seen or (wanted and wanted not in key):
+                        continue
+                    seen.add(key)
+                    results.append({"id": f"photon-{props.get('osm_id') or key}", "name": name, "parent_name": "Florești", "type": "street", "count": 0, "buildings": []})
+    except httpx.HTTPError as exc:
+        logger.info("Photon unavailable: %s", exc)
+    return results
+
+
 async def mapmd_search(query: str, location: str, lang: str) -> list[dict[str, Any]]:
     if not MAPMD_API_KEY:
         return []
@@ -286,6 +343,12 @@ async def search(q: str = Query(..., min_length=2), location: str = Query("Flore
         if query and query in key and key not in seen:
             results.append({"id": f"floresti-{key}", "name": name, "parent_name": "Florești", "type": "street", "count": 0, "buildings": []})
             seen.add(key)
+    if not results:
+        for item in await photon_streets(q):
+            key = normalize_street(item["name"])
+            if key not in seen:
+                results.append(item)
+                seen.add(key)
     return {"results": results, "priority_city": "Florești"}
 
 
@@ -351,7 +414,7 @@ async def geocode(street: str = Query(..., min_length=1), building: str = Query(
                     response = await client.get(
                         PHOTON_URL,
                         params={"q": query, "limit": 10},
-                        headers={"User-Agent": "Navigator-MD/1.0 (address lookup)"},
+                        headers=PHOTON_HEADERS,
                     )
                     if response.status_code == 429:
                         photon_throttled = True

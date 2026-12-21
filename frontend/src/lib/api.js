@@ -17,6 +17,11 @@ export async function getRoute(fromLat, fromLon, toLat, toLon, profile = 'drivin
   return data;
 }
 
+export async function getStreetBuildings(street, city = 'Florești') {
+  const { data } = await api.get('/buildings', { params: { street_name: street, city, lang: 'ro' } });
+  return data.buildings || [];
+}
+
 export async function geocodeBuilding(street, building, city = 'Florești') {
   const { data } = await api.get('/geocode', { params: { street, building, city } });
   return data;

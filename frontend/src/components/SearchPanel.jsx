@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Building2, ChevronRight, MapPin, Search, X } from 'lucide-react';
-import { deleteSearch, geocodeBuilding, getSearchHistory, saveSearch, searchStreets } from '../lib/api';
+import { deleteSearch, geocodeBuilding, getSearchHistory, getStreetBuildings, saveSearch, searchStreets } from '../lib/api';
 import { addAddressToCache, getCache, removeFromCache } from '../lib/searchCache';
 import { getCachedGeocode, setGeocodeCache } from '../lib/geocodeCache';
 
@@ -156,11 +156,23 @@ export default function SearchPanel({ onSelectDestination }) {
     return () => { clearTimeout(debounceRef.current); controller.abort(); };
   }, [q]);
 
-  const handleStreetClick = (street) => {
-    setSelectedStreet(street.name === 'str. 9 Mai' ? { ...street, name: 'Strada 9 Mai' } : street);
+  const handleStreetClick = async (street) => {
+    const picked = street.name === 'str. 9 Mai' ? { ...street, name: 'Strada 9 Mai' } : street;
+    setSelectedStreet(picked);
     setCachedAddresses([]);
     setShowCacheOnFocus(false);
     setError(null);
+    // Fallback street results (e.g. from Photon) come without house numbers.
+    if (!picked.buildings?.length) {
+      try {
+        const buildings = await getStreetBuildings(picked.name, PRIORITY_CITY);
+        setSelectedStreet((current) => (current && current.name === picked.name
+          ? { ...current, buildings, count: buildings.length }
+          : current));
+      } catch (e) {
+        console.warn('Failed to load buildings', e);
+      }
+    }
   };
 
   const resolveAddress = async (street, building, cachedItem = null) => {
