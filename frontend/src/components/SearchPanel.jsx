@@ -190,7 +190,9 @@ export default function SearchPanel({ onSelectDestination }) {
       resetAfterSelect();
     } catch (e) {
       console.warn('Geocoding error for cached address:', e);
-      setError('Serviciul de geocodare nu a răspuns. Încearcă din nou.');
+      setError(e?.response?.status === 404
+        ? 'Adresa nu a fost găsită în serviciul de geocodare.'
+        : 'Serviciul de geocodare nu a răspuns. Încearcă din nou.');
     }
   };
 
@@ -209,7 +211,9 @@ export default function SearchPanel({ onSelectDestination }) {
         coordinates = await resolveAddress(street, house);
       } catch (e) {
         console.warn('Geocoding error', e);
-        setError('Serviciul de geocodare nu a răspuns. Încearcă din nou.');
+        setError(e?.response?.status === 404
+          ? 'Adresa nu a fost găsită în serviciul de geocodare.'
+          : 'Serviciul de geocodare nu a răspuns. Încearcă din nou.');
         return;
       }
     }
