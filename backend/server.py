@@ -229,8 +229,7 @@ def _is_street_feature(feature: dict[str, Any]) -> bool:
     return any(name.startswith(prefix) for prefix in ("strada", "bulevardul", "bd", "bulevard"))
 
 
-async def photon_streets(query: str) -> list[dict[str, Any]]:
-    """Fallback street search for partial queries (map.md needs full street names)."""
+def _photon_street_queries(query: str) -> list[str]:
     query = query.strip()
     if len(query) < 2:
         return []
@@ -241,12 +240,20 @@ async def photon_streets(query: str) -> list[dict[str, Any]]:
         variants.append(f"Strada {stripped}, Florești")
     elif not any(normalized_query.startswith(prefix) for prefix in ("strada", "str", "bulevardul", "bd", "bulevard", "ulita", "ul")):
         variants.append(f"Strada {query}, Florești")
+    return list(dict.fromkeys(variants))
+
+
+async def photon_streets(query: str) -> list[dict[str, Any]]:
+    """Fallback street search for partial queries (map.md needs full street names)."""
+    variants = _photon_street_queries(query)
+    if not variants:
+        return []
     wanted = normalize_street(query)
     results: list[dict[str, Any]] = []
     seen: set[str] = set()
     try:
         async with httpx.AsyncClient(timeout=8) as client:
-            for variant in dict.fromkeys(variants):
+            for variant in variants:
                 try:
                     response = await client.get(
                         PHOTON_URL,

@@ -83,6 +83,7 @@ export default function SearchPanel({ onSelectDestination }) {
   const [loading, setLoading] = useState(false);
   const [results, setResults] = useState([]);
   const [selectedStreet, setSelectedStreet] = useState(null);
+  const [buildingsLoading, setBuildingsLoading] = useState(false);
   const [error, setError] = useState(null);
   const [searchHistory, setSearchHistory] = useState([]);
   const [cachedAddresses, setCachedAddresses] = useState([]);
@@ -164,6 +165,7 @@ export default function SearchPanel({ onSelectDestination }) {
     setError(null);
     // Fallback street results (e.g. from Photon) come without house numbers.
     if (!picked.buildings?.length) {
+      setBuildingsLoading(true);
       try {
         const buildings = await getStreetBuildings(picked.name, PRIORITY_CITY);
         setSelectedStreet((current) => (current && current.name === picked.name
@@ -171,6 +173,8 @@ export default function SearchPanel({ onSelectDestination }) {
           : current));
       } catch (e) {
         console.warn('Failed to load buildings', e);
+      } finally {
+        setBuildingsLoading(false);
       }
     }
   };
@@ -240,12 +244,12 @@ export default function SearchPanel({ onSelectDestination }) {
   };
 
   const resetAfterSelect = () => {
-    setQ(''); setSelectedStreet(null); setResults([]); setError(null);
+    setQ(''); setSelectedStreet(null); setResults([]); setError(null); setBuildingsLoading(false);
     setCachedAddresses([]); setShowCacheOnFocus(false);
   };
   const reset = () => {
     abortRef.current?.abort();
-    setQ(''); setSelectedStreet(null); setResults([]); setError(null);
+    setQ(''); setSelectedStreet(null); setResults([]); setError(null); setBuildingsLoading(false);
     setCachedAddresses([]); setShowCacheOnFocus(false);
   };
   const handleDeleteHistoryItem = async (id) => { await deleteSearch(id); loadHistory(); };
@@ -286,8 +290,11 @@ export default function SearchPanel({ onSelectDestination }) {
         </>}
         {selectedStreet && <div className="p-3">
           {error && <div className="text-red-700 mb-2">{error}</div>}
-          <div className="text-black font-bold mb-2">Выберите номер дома ({selectedStreet.buildings?.length || 0}):</div>
-          <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">{(selectedStreet.buildings || []).map((building) => <button key={building} onClick={() => handleBuildingClick(building)} className="px-2 py-3 rounded-xl bg-white/40 border border-white/50 text-black font-bold flex justify-center gap-1"><Building2 size={13} className="text-black/60" /> {building}</button>)}</div>
+          {buildingsLoading ? <div className="px-1 py-2 text-black/70">Caut numerele de casă...</div> : <>
+            <div className="text-black font-bold mb-2">Выберите номер дома ({selectedStreet.buildings?.length || 0}):</div>
+            {selectedStreet.buildings?.length ? <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">{(selectedStreet.buildings || []).map((building) => <button key={building} onClick={() => handleBuildingClick(building)} className="px-2 py-3 rounded-xl bg-white/40 border border-white/50 text-black font-bold flex justify-center gap-1"><Building2 size={13} className="text-black/60" /> {building}</button>)}</div>
+              : <div className="px-1 py-2 text-black/70">Nu am găsit numere de casă pentru această stradă.</div>}
+          </>}
         </div>}
       </div>}
     </div>

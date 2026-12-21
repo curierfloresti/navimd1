@@ -2,6 +2,8 @@ from server import (
     _address_candidate,
     _coordinates,
     _geocode_queries,
+    _is_street_feature,
+    _photon_street_queries,
     in_floresti,
     is_render_local_mongo,
     normalize_street,
@@ -42,3 +44,17 @@ def test_exact_house_geocode_requires_house_street_and_floresti():
 
 def test_boulevard_alias_normalizes():
     assert normalize_street("bd. Victoriei") == normalize_street("Bulevardul Victoriei")
+
+
+def test_photon_street_queries_expand_partial_names():
+    assert _photon_street_queries("Serg") == ["Serg, Florești, Moldova", "Strada Serg, Florești"]
+    assert _photon_street_queries("str. Serg")[1] == "Strada Serg, Florești"
+    assert _photon_street_queries("Strada Serghei") == ["Strada Serghei, Florești, Moldova"]
+    assert _photon_street_queries("S") == []
+
+
+def test_photon_street_features_only_accept_streets():
+    assert _is_street_feature({"properties": {"osm_key": "highway", "osm_value": "residential", "name": "Strada Serghei Ciobanu"}})
+    assert _is_street_feature({"properties": {"name": "Strada Serghei Ciobanu"}})
+    assert not _is_street_feature({"properties": {"osm_key": "highway", "osm_value": "bus_stop", "name": "Strada Serghei Ciobanu"}})
+    assert not _is_street_feature({"properties": {"osm_key": "amenity", "name": "Serghenal"}})
