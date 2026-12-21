@@ -42,11 +42,41 @@ STREET_NAME_MAPPING = {
     "Strada Libertății": "str. Libertății",
 }
 STREET_REVERSE_MAPPING = {value: key for key, value in STREET_NAME_MAPPING.items()}
+# Streets of Florești from OpenStreetMap. Used for partial-name search when map.md
+# returns nothing (map.md needs the full street name).
 FLORESTI_STREETS = [
-    "Strada 1 Mai", "Strada Mihai Viteazul", "Strada 9 Mai",
-    "Strada Alexandru Donnici", "Strada Constantin Stamati",
-    "Strada Boris Glavan", "Strada Libertății", "Strada Crinilor", "Strada Decebal",
-    "Bulevardul Victoriei",
+    "Bulevardul Victoriei", "Piața Independenței", "Strada 1 Mai", "Strada 31 August",
+    "Strada 31 August 1989", "Strada 8 Martie", "Strada 9 Mai", "Strada Alecu Russo",
+    "Strada Alexandru Basarab", "Strada Alexandru Donici", "Strada Alexandru Plămădeală",
+    "Strada Alexandru cel Bun", "Strada Alexei Mateevici", "Strada Alexei Șciusev",
+    "Strada Andrei Lupan", "Strada Andrieș", "Strada Anton Makarenko", "Strada Armatei Roșii",
+    "Strada Aurel David", "Strada Aviatorul Beleaev", "Strada Axentie Brînză",
+    "Strada Barbu Lăutaru", "Strada Bogdan Petriceicu Hașdeu", "Strada Bogdan Vodă",
+    "Strada Boris Glavan", "Strada Ciprian Porumbescu", "Strada Constantin Negruzzi",
+    "Strada Constantin Stamati", "Strada Constantin Stere", "Strada Crinilor", "Strada Dacia",
+    "Strada Decebal", "Strada Dimitrie Cantemir", "Strada Doina", "Strada Doinelor",
+    "Strada Dragoș Vodă", "Strada Emilian Bucov", "Strada Eternității", "Strada Feroviarilor",
+    "Strada Florilor", "Strada Făcliei", "Strada Gavriil Musicescu", "Strada George Coșbuc",
+    "Strada Gheorghe Asachi", "Strada Gribov", "Strada Grigori Kotovski", "Strada Gării",
+    "Strada Ilie Caplunov", "Strada Independenței", "Strada Ioan Vodă cel Viteaz",
+    "Strada Ion Creangă", "Strada Ion Irimița", "Strada Ion Neculce", "Strada Ion Soltîs",
+    "Strada Iona Iakir", "Strada Izvoarelor", "Strada Lacurilor", "Strada Libertății",
+    "Strada Livezilor", "Strada Liviu Damian", "Strada Luceafărul", "Strada Maria Cebotari",
+    "Strada Mihai Eminescu", "Strada Mihai Viteazul", "Strada Mihail Frunze",
+    "Strada Mihail Kogălniceanu", "Strada Mihail Sadoveanu", "Strada Miorița",
+    "Strada Mircea cel Bătrîn", "Strada Miron Costin", "Strada Moldova", "Strada Nicolae Gribov",
+    "Strada Nicolae Tcacenco", "Strada Nicolae Tcaci", "Strada Nicolae Testemițanu",
+    "Strada Nucarilor", "Strada Petru Rareș", "Strada Petru Zadnipru", "Strada Pieții",
+    "Strada Prieteniei", "Strada Primăverii", "Strada Păcii", "Strada Renașterii", "Strada Răut",
+    "Strada Serghei Ciobanu", "Strada Serghei Lazo", "Strada Sfîntul Mitrofan",
+    "Strada Speranța", "Strada Sportivului", "Strada Tamara Ciobanu", "Strada Tineretului",
+    "Strada Tinereții", "Strada Toma Ciorbă", "Strada Trandafirilor", "Strada Tricolorului",
+    "Strada Vasile Alecsandri", "Strada Vasile Alexandri", "Strada Vasile Lupu",
+    "Strada Victoriei", "Strada Vilelor", "Strada Vladimir Maiakovski", "Strada Școlii",
+    "Strada Ștefan cel Mare", "Strada Ștefan cel Mare și Sfînt", "Stradela 28 Iunie",
+    "Stradela 8 Martie", "Stradela Alexandru Plămădeală", "Stradela Codrilor",
+    "Stradela Constantin Stamati", "Stradela Emilian Bucov", "Stradela Gheorghe Asachi",
+    "Stradela Iurii Gagarin", "Stradela Lăutarilor", "Stradela Miorița", "Stradela Nicolae Tcaci",
 ]
 geocode_cache: dict[str, dict[str, Any]] = {}
 search_history: list[dict[str, Any]] = []
@@ -365,13 +395,16 @@ async def get_buildings(street_name: str = Query(...), city: str = Query("Flore�
         raise HTTPException(status_code=400, detail="Only Florești is supported")
     api_street = STREET_NAME_MAPPING.get(street_name, street_name)
     wanted = normalize_street(street_name)
-    for item in await mapmd_search(api_street, city, lang):
-        if not isinstance(item, dict) or normalize_street(item.get("name")) != wanted:
-            continue
-        parent = item.get("parent_name") or item.get("city") or item.get("locality")
-        buildings = item.get("buildings", [])
-        if (not parent or normalize(parent) == "floresti") and isinstance(buildings, list):
-            return {"buildings": buildings}
+    bare = re.sub(r"^(strada|stradela|str\.?|bulevardul|bd\.?)\s*", "", api_street.strip(), flags=re.IGNORECASE)
+    candidates = list(dict.fromkeys((api_street, f"Strada {bare}", f"Stradela {bare}", f"str. {bare}")))
+    for query in candidates:
+        for item in await mapmd_search(query, city, lang):
+            if not isinstance(item, dict) or normalize_street(item.get("name")) != wanted:
+                continue
+            parent = item.get("parent_name") or item.get("city") or item.get("locality")
+            buildings = item.get("buildings", [])
+            if (not parent or normalize(parent) == "floresti") and isinstance(buildings, list):
+                return {"buildings": buildings}
     return {"buildings": []}
 
 

@@ -4,6 +4,7 @@ from server import (
     _geocode_queries,
     _is_street_feature,
     _photon_street_queries,
+    FLORESTI_STREETS,
     in_floresti,
     is_render_local_mongo,
     normalize_street,
@@ -51,6 +52,15 @@ def test_photon_street_queries_expand_partial_names():
     assert _photon_street_queries("str. Serg")[1] == "Strada Serg, Florești"
     assert _photon_street_queries("Strada Serghei") == ["Strada Serghei, Florești, Moldova"]
     assert _photon_street_queries("S") == []
+
+
+def test_local_street_list_supports_partial_names():
+    from server import search
+
+    assert "Strada Serghei Ciobanu" in FLORESTI_STREETS
+    matches = [name for name in FLORESTI_STREETS if "serg" in normalize_street(name)]
+    assert matches == ["Strada Serghei Ciobanu", "Strada Serghei Lazo"]
+    assert callable(search)
 
 
 def test_photon_street_features_only_accept_streets():
