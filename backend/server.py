@@ -347,7 +347,12 @@ async def geocode(street: str = Query(..., min_length=1), building: str = Query(
         async with httpx.AsyncClient(timeout=10) as client:
             for query in queries:
                 try:
-                    response = await client.get(PHOTON_URL, params={"q": query, "limit": 10, "lang": "ro"})
+                    # Photon supports only default/de/en/fr ("ro" returns 400) and rejects the default httpx user agent.
+                    response = await client.get(
+                        PHOTON_URL,
+                        params={"q": query, "limit": 10},
+                        headers={"User-Agent": "Navigator-MD/1.0 (address lookup)"},
+                    )
                     if response.status_code == 429:
                         photon_throttled = True
                         continue
