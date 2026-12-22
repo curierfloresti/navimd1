@@ -43,6 +43,25 @@ function inFloresti(lat, lon) {
     && distanceMeters(FLORESTI_CENTER.lat, FLORESTI_CENTER.lon, lat, lon) <= MAX_DISTANCE_METERS;
 }
 
+// Street names used by the house data can differ from the road names
+// (e.g. road "Strada Anton Makarenko", houses "Strada Andrei Makarenko").
+const STREET_ALIASES = {
+  [normalizeText('Strada Anton Makarenko')]: { houses: 'stradaandreimakarenko', search: ['Strada Andrei Makarenko'] },
+  [normalizeText('Strada Aviatorul Beleaev')]: { houses: 'stradaaviatorulpavelbeleaev', search: ['Strada Aviatorul Pavel Beleaev'] },
+  [normalizeText('Strada Gavriil Musicescu')]: { houses: 'stradagavrilmusicescu', search: ['Strada Gavril Musicescu'] },
+  [normalizeText('Strada Ioan Vodă cel Viteaz')]: { houses: 'stradaioanvoda', search: ['Strada Ioan Vodă'] },
+  [normalizeText('Strada Iona Iakir')]: { houses: 'stradaionaiachir', search: ['Strada Iona Aiachir'] },
+  [normalizeText('Strada Nicolae Tcacenco')]: { houses: 'stradapaveltcacenco', search: ['Strada Pavel Tcacenco'] },
+  [normalizeText('Strada Constantin Negruzzi')]: { houses: 'stradaconstantinnegruta', search: ['Strada Constantin Negruță'] },
+  [normalizeText('Strada Gribov')]: { houses: 'stradanicolaegribov', search: [] },
+  [normalizeText('Strada Vasile Alexandri')]: { houses: 'stradavasilealecsandri', search: [] },
+  [normalizeText('Piața Independenței')]: { houses: 'stradaindependentei', search: [] },
+  [normalizeText('Stradela Constantin Stamati')]: { houses: 'stradaconstantinstamati', search: [] },
+  [normalizeText('Stradela Gheorghe Asachi')]: { houses: 'stradagheorgheasachi', search: [] },
+  [normalizeText('Stradela Miorița')]: { houses: 'stradamiorita', search: [] },
+  [normalizeText('Stradela Nicolae Tcaci')]: { houses: 'stradanicolaetcaci', search: [] },
+};
+
 // ===== LOCAL SEARCH (no backend needed) =====
 
 function localSearchStreets(q) {
@@ -52,7 +71,11 @@ function localSearchStreets(q) {
   }
   if (!query) return { results: [], priority_city: 'Florești' };
   const results = FLORESTI_STREETS
-    .filter((name) => normalizeStreet(name).includes(query))
+    .filter((name) => {
+      const alias = STREET_ALIASES[normalizeText(name)];
+      const names = [name, ...((alias && alias.search) || [])];
+      return names.some((variant) => normalizeStreet(variant).includes(query));
+    })
     .map((name, index) => ({
       id: `floresti-${normalizeStreet(name)}-${index}`,
       name,
@@ -102,13 +125,21 @@ function loadAllHouses() {
 
 function housesForStreet(map, street) {
   const full = normalizeText(street);
-  if (map.has(full)) return map.get(full);
-  const stripped = normalizeStreet(street);
-  const houses = [];
-  for (const [key, list] of map) {
-    if (normalizeStreet(key) === stripped) houses.push(...list);
+  const alias = STREET_ALIASES[full];
+  const key = alias ? alias.houses : full;
+  return map.get(key) || [];
+}
+
+// All street names (road name, aliases and house-data name) without the type prefix.
+function streetNameVariants(street) {
+  const full = normalizeText(street);
+  const alias = STREET_ALIASES[full];
+  const names = new Set([normalizeStreet(street)]);
+  if (alias) {
+    names.add(normalizeStreet(alias.houses));
+    for (const extra of alias.search || []) names.add(normalizeStreet(extra));
   }
-  return houses;
+  return names;
 }
 
 async function localStreetBuildings(street) {
@@ -120,17 +151,9 @@ async function localStreetBuildings(street) {
 
 // ===== GEOCODING =====
 
-async function localGeocode(street, building) {
-  const wantedStreet = normalizeStreet(street);
+async function photonFindHouse(street, building) {
+  const variants = streetNameVariants(street);
   const wantedHouse = normalizeText(building);
-  try {
-    const map = await loadAllHouses();
-    const exact = housesForStreet(map, street).find((house) => normalizeText(house.number) === wantedHouse);
-    if (exact && inFloresti(exact.lat, exact.lon)) return { lat: Number(exact.lat), lon: Number(exact.lon) };
-  } catch (error) {
-    // Fall through to Photon.
-  }
-
   const url = `${PHOTON_URL}?limit=5&q=${encodeURIComponent(`${building} ${street}, Florești`)}`;
   const response = await fetch(url);
   if (!response.ok) throw new Error(`Photon error ${response.status}`);
@@ -142,7 +165,7 @@ async function localGeocode(street, building) {
     const lat = Number(coords[1]);
     if (!inFloresti(lat, lon)) continue;
     const featureStreet = normalizeStreet(props.street || props.name || '');
-    if (featureStreet !== wantedStreet) continue;
+    if (!variants.has(featureStreet)) continue;
     if (normalizeText(props.housenumber || '') !== wantedHouse) continue;
     const locality = normalizeText(`${props.city || ''}${props.district || ''}${props.county || ''}`);
     if (locality && !locality.includes('floresti')) continue;
@@ -151,6 +174,34 @@ async function localGeocode(street, building) {
   const error = new Error('Exact house address not found in Florești');
   error.response = { status: 404 };
   throw error;
+}
+
+async function localGeocode(street, building) {
+  const wantedHouse = normalizeText(building);
+  try {
+    const map = await loadAllHouses();
+    const exact = housesForStreet(map, street)
+      .filter((house) => normalizeText(house.number) === wantedHouse && inFloresti(house.lat, house.lon));
+    if (exact.length === 1) return { lat: Number(exact[0].lat), lon: Number(exact[0].lon) };
+    if (exact.length > 1) {
+      // The same number can be tagged twice in different places. Use Photon's pick
+      // and take the OpenStreetMap point closest to it.
+      try {
+        const pick = await photonFindHouse(street, building);
+        const nearest = exact.reduce((best, house) => (
+          distanceMeters(house.lat, house.lon, pick.lat, pick.lon) < distanceMeters(best.lat, best.lon, pick.lat, pick.lon)
+            ? house : best
+        ));
+        return { lat: Number(nearest.lat), lon: Number(nearest.lon) };
+      } catch (error) {
+        return { lat: Number(exact[0].lat), lon: Number(exact[0].lon) };
+      }
+    }
+  } catch (error) {
+    // Fall through to Photon.
+  }
+
+  return photonFindHouse(street, building);
 }
 
 // ===== PUBLIC API FUNCTIONS =====

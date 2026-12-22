@@ -53,7 +53,8 @@ FLORESTI_STREETS = [
     "Strada Aurel David", "Strada Aviatorul Beleaev", "Strada Axentie Brînză",
     "Strada Barbu Lăutaru", "Strada Bogdan Petriceicu Hașdeu", "Strada Bogdan Vodă",
     "Strada Boris Glavan", "Strada Ciprian Porumbescu", "Strada Constantin Negruzzi",
-    "Strada Constantin Stamati", "Strada Constantin Stere", "Strada Crinilor", "Strada Dacia",
+    "Strada Constantin Negruță", "Strada Constantin Stamati", "Strada Constantin Stere",
+    "Strada Crinilor", "Strada Dacia",
     "Strada Decebal", "Strada Dimitrie Cantemir", "Strada Doina", "Strada Doinelor",
     "Strada Dragoș Vodă", "Strada Emilian Bucov", "Strada Eternității", "Strada Feroviarilor",
     "Strada Florilor", "Strada Făcliei", "Strada Gavriil Musicescu", "Strada George Coșbuc",
@@ -76,6 +77,7 @@ FLORESTI_STREETS = [
     "Strada Ștefan cel Mare", "Strada Ștefan cel Mare și Sfînt", "Stradela 28 Iunie",
     "Stradela 8 Martie", "Stradela Alexandru Plămădeală", "Stradela Codrilor",
     "Stradela Constantin Stamati", "Stradela Emilian Bucov", "Stradela Gheorghe Asachi",
+    "Stradela Grigore Kotovski",
     "Stradela Iurii Gagarin", "Stradela Lăutarilor", "Stradela Miorița", "Stradela Nicolae Tcaci",
 ]
 geocode_cache: dict[str, dict[str, Any]] = {}
