@@ -179,7 +179,7 @@ export default function NavigatorApp() {
   const watchIdRef = useRef(null);
   const routeGeomRef = useRef(null);
   const wakeLockManagerRef = useRef(new WakeLockManager());
-  const kalmanFilterRef = useRef(new KalmanFilter2D(0.3, 1.5));
+  const kalmanFilterRef = useRef(new KalmanFilter2D(2.0, 0.6));
   const snapPointRef = useRef(null);
   const lastUpdateTimeRef = useRef(0);
   const firstPositionRef = useRef(true);
@@ -344,12 +344,28 @@ export default function NavigatorApp() {
     return () => window.removeEventListener('deviceorientation', handler, true);
   }, []);
 
+  useEffect(() => {
+    if (!mapReady || !filteredUserPos || !firstPositionRef.current) return;
+    firstPositionRef.current = false;
+    const map = mapRef.current;
+    if (!map) return;
+    map.flyTo({
+      center: [filteredUserPos.lon, filteredUserPos.lat],
+      zoom: 18.5,
+      duration: 400,
+    });
+    setFollowing(true);
+  }, [mapReady, filteredUserPos]);
+
   const updateUserMarker = useCallback((lat, lon) => {
     if (!mapReady || !mapRef.current) return;
     const map = mapRef.current;
     if (!userMarkerRef.current) {
       const el = document.createElement('div');
       el.className = 'user-dot';
+      const core = document.createElement('div');
+      core.className = 'user-dot-core';
+      el.appendChild(core);
       userMarkerRef.current = new maplibregl.Marker({ element: el, anchor: 'center' })
         .setLngLat([lon, lat])
         .addTo(map);
@@ -379,7 +395,7 @@ export default function NavigatorApp() {
         map.flyTo({
           center: [filtered.lon, filtered.lat],
           zoom: 18.5,
-          duration: 1200,
+          duration: 400,
         });
         setFollowing(true);
       }
@@ -412,8 +428,8 @@ export default function NavigatorApp() {
 
     const options = {
       enableHighAccuracy: true,
-      maximumAge: 500,
-      timeout: 5000,
+      maximumAge: 0,
+      timeout: 15000,
     };
 
     navigator.geolocation.getCurrentPosition(onPos, onErr, options);
@@ -455,7 +471,7 @@ export default function NavigatorApp() {
         zoom: 18.5,
         bearing: isNaN(bearing) ? 0 : bearing,
         pitch: 0,
-        duration: 400,
+        duration: 120,
         padding: { top: 280, bottom: 150, left: 0, right: 0 },
       });
     } else if (following && route) {
@@ -464,7 +480,15 @@ export default function NavigatorApp() {
         zoom: 18,
         bearing: 0,
         pitch: 0,
-        duration: 500,
+        duration: 150,
+      });
+    } else if (following && filteredUserPos) {
+      map.easeTo({
+        center: [displayPos.lon, displayPos.lat],
+        zoom: 18,
+        bearing: 0,
+        pitch: 0,
+        duration: 150,
       });
     }
   }, [filteredUserPos, mapReady, following, route, navStarted, compass]);
