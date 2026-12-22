@@ -87,6 +87,7 @@ export default function SearchPanel({ onSelectDestination }) {
   const [buildingsLoading, setBuildingsLoading] = useState(false);
   const [error, setError] = useState(null);
   const [adminOpen, setAdminOpen] = useState(false);
+  const [citySearch, setCitySearch] = useState('');
   const [selectedCities, setSelectedCities] = useState(() => {
     try {
       const raw = localStorage.getItem('navigator_md_selected_cities');
@@ -134,6 +135,7 @@ export default function SearchPanel({ onSelectDestination }) {
     const query = q.trim();
     if (normalize(query) === 'admin') {
       setAdminOpen(true);
+      setCitySearch('');
       setQ('');
       setResults([]);
       setError(null);
@@ -312,10 +314,11 @@ export default function SearchPanel({ onSelectDestination }) {
                 <button onClick={() => setAdminOpen(false)} className="text-gray-500 text-xl leading-none" aria-label="Închide">✕</button>
               </div>
               <div className="text-sm" style={{ color: '#4b5563' }}>Bifează localitățile în care să se caute strada. Florești este întotdeauna primul.</div>
+              <input type="text" value={citySearch} onChange={(e) => setCitySearch(e.target.value)} placeholder="Caută localitatea..." className="mt-2 w-full rounded-lg border px-3 py-2 text-sm" style={{ borderColor: '#d1d5db', color: '#111827' }} />
             </div>
             <div className="px-5 overflow-auto flex-1" style={{ minHeight: 0 }}>
               <div className="space-y-1 pb-2">
-                {MOLDOVA_CITIES.map((city) => (
+                {MOLDOVA_CITIES.filter((city) => normalize(city).includes(normalize(citySearch))).map((city) => (
                   <label key={city} className="flex items-center gap-2 py-1 cursor-pointer">
                     <input type="checkbox" checked={selectedCities.includes(city)} disabled={city === 'Florești'} onChange={() => toggleCity(city)} />
                     <span>{city}</span>
@@ -325,7 +328,8 @@ export default function SearchPanel({ onSelectDestination }) {
             </div>
             <div className="p-5 pt-2 shrink-0 flex gap-2 border-t" style={{ borderColor: '#e5e7eb' }}>
               <button onClick={toggleAll} className="flex-1 py-2 rounded-xl font-semibold" style={{ background: '#dbeafe', color: '#1e3a8a' }}>{allSelected ? 'Scoate toate bifele' : 'Bifează toate'}</button>
-              <button onClick={() => setAdminOpen(false)} className="flex-1 py-2 rounded-xl font-semibold" style={{ background: '#e5e7eb', color: '#111827' }}>Închide</button>
+              <button onClick={() => { setCitySearch(''); setAdminOpen(false); }} className="flex-1 py-2 rounded-xl font-semibold" style={{ background: '#16a34a', color: '#ffffff' }}>Salvează</button>
+              <button onClick={() => { setCitySearch(''); setAdminOpen(false); }} className="flex-1 py-2 rounded-xl font-semibold" style={{ background: '#e5e7eb', color: '#111827' }}>Închide</button>
             </div>
           </div>
         </div>
