@@ -86,6 +86,9 @@ function loadAllHouses() {
         const street = normalizeText(tags['addr:street']);
         const number = String(tags['addr:housenumber'] || '').trim();
         if (!street || !number) continue;
+        // Skip houses of other localities that share a street name (e.g. Vărvăreuca has its own Strada Miron Costin).
+        const town = normalizeText(tags['addr:city'] || '');
+        if (town && !town.includes('floresti')) continue;
         const lat = element.lat ?? element.center?.lat;
         const lon = element.lon ?? element.center?.lon;
         if (!map.has(street)) map.set(street, []);
