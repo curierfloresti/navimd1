@@ -431,8 +431,8 @@ export default function NavigatorApp() {
 
     const options = {
       enableHighAccuracy: true,
-      maximumAge: 1000,
-      timeout: 15000,
+      maximumAge: 500,
+      timeout: 5000,
     };
 
     navigator.geolocation.getCurrentPosition(onPos, onErr, options);
