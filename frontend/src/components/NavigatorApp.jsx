@@ -183,6 +183,7 @@ export default function NavigatorApp() {
   const snapPointRef = useRef(null);
   const lastUpdateTimeRef = useRef(0);
   const firstPositionRef = useRef(true);
+  const hasPositionRef = useRef(false);
 
   const [mapReady, setMapReady] = useState(false);
   const [mapInstance, setMapInstance] = useState(null);
@@ -327,6 +328,8 @@ export default function NavigatorApp() {
 
     const onPos = (pos) => {
       const { latitude, longitude, heading, accuracy, speed } = pos.coords;
+      hasPositionRef.current = true;
+      setError((prev) => (prev === 'Nu s-a putut obține geolocația.' ? null : prev));
       const now = Date.now();
       if (now - lastUpdateTimeRef.current < 100) return;
       lastUpdateTimeRef.current = now;
@@ -367,6 +370,8 @@ export default function NavigatorApp() {
 
     const onErr = (e) => {
       console.warn('geoloc err', e.message);
+      // A single timeout while we already have a fix is not an error; the next update will come.
+      if (e.code === 3 && hasPositionRef.current) return;
       setError('Nu s-a putut obține geolocația.');
     };
 
