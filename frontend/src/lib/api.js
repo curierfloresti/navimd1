@@ -1,30 +1,241 @@
 import axios from 'axios';
+import { FLORESTI_STREETS } from './florestiStreets';
 
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
-export const API = `${BACKEND_URL}/api`;
+// The backend URL is optional. When it is missing (or wrong), the app works
+// directly with public OpenStreetMap services, so it never calls a dead URL.
+const RAW_BACKEND_URL = (process.env.REACT_APP_BACKEND_URL || '').trim();
+const BACKEND_URL = RAW_BACKEND_URL && RAW_BACKEND_URL !== 'undefined' ? RAW_BACKEND_URL : '';
+export const API = BACKEND_URL ? `${BACKEND_URL}/api` : '';
 
 export const api = axios.create({ baseURL: API, timeout: 45000 });
 
+const FLORESTI_CENTER = { lat: 47.89286, lon: 28.29854 };
+const MAX_DISTANCE_METERS = 4000;
+const OVERPASS_URL = 'https://overpass.openstreetmap.fr/api/interpreter';
+const PHOTON_URL = 'https://photon.komoot.io/api/';
+const OSRM_URL = 'https://router.project-osrm.org';
+
+function normalizeText(value) {
+  return String(value || '').trim()
+    .replace(/[şș]/g, 's').replace(/[ţț]/g, 't').replace(/[ăâ]/g, 'a').replace(/î/g, 'i')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9]+/g, '');
+}
+
+function normalizeStreet(value) {
+  const text = normalizeText(value);
+  for (const prefix of ['strada', 'stradela', 'street', 'bulevardul', 'bd', 'bulevard', 'ulita', 'ul']) {
+    if (text.startsWith(prefix)) return text.slice(prefix.length);
+  }
+  return text;
+}
+
+function distanceMeters(lat1, lon1, lat2, lon2) {
+  const toRad = (n) => (n * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function inFloresti(lat, lon) {
+  return Number.isFinite(lat) && Number.isFinite(lon) && lat !== 0 && lon !== 0
+    && distanceMeters(FLORESTI_CENTER.lat, FLORESTI_CENTER.lon, lat, lon) <= MAX_DISTANCE_METERS;
+}
+
+// ===== LOCAL SEARCH (no backend needed) =====
+
+function localSearchStreets(q) {
+  let query = normalizeText(q);
+  for (const prefix of ['stradela', 'strada', 'str', 'bulevardul', 'bulevard', 'bd']) {
+    if (query.startsWith(prefix) && query.length > prefix.length) { query = query.slice(prefix.length); break; }
+  }
+  if (!query) return { results: [], priority_city: 'Florești' };
+  const results = FLORESTI_STREETS
+    .filter((name) => normalizeStreet(name).includes(query))
+    .map((name, index) => ({
+      id: `floresti-${normalizeStreet(name)}-${index}`,
+      name,
+      parent_name: 'Florești',
+      type: 'street',
+      count: 0,
+      buildings: [],
+    }));
+  return { results, priority_city: 'Florești' };
+}
+
+// ===== HOUSES FROM OPENSTREETMAP (Overpass) =====
+
+let housesPromise = null;
+
+function loadAllHouses() {
+  if (!housesPromise) {
+    housesPromise = (async () => {
+      const query = '[out:json][timeout:30];(node(around:2500,47.89286,28.29854)["addr:housenumber"]["addr:street"];way(around:2500,47.89286,28.29854)["addr:housenumber"]["addr:street"];);out tags center;';
+      const response = await fetch(OVERPASS_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: `data=${encodeURIComponent(query)}`,
+      });
+      if (!response.ok) throw new Error(`Overpass error ${response.status}`);
+      const data = await response.json();
+      const map = new Map();
+      for (const element of data.elements || []) {
+        const tags = element.tags || {};
+        const street = normalizeStreet(tags['addr:street']);
+        const number = String(tags['addr:housenumber'] || '').trim();
+        if (!street || !number) continue;
+        const lat = element.lat ?? element.center?.lat;
+        const lon = element.lon ?? element.center?.lon;
+        if (!map.has(street)) map.set(street, []);
+        map.get(street).push({ number, lat, lon });
+      }
+      return map;
+    })().catch((error) => { housesPromise = null; throw error; });
+  }
+  return housesPromise;
+}
+
+async function localStreetBuildings(street) {
+  const map = await loadAllHouses();
+  const houses = map.get(normalizeStreet(street)) || [];
+  const numbers = [...new Set(houses.map((house) => house.number))];
+  return numbers.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+}
+
+// ===== GEOCODING =====
+
+async function localGeocode(street, building) {
+  const wantedStreet = normalizeStreet(street);
+  const wantedHouse = normalizeText(building);
+  try {
+    const map = await loadAllHouses();
+    const exact = (map.get(wantedStreet) || []).find((house) => normalizeText(house.number) === wantedHouse);
+    if (exact && inFloresti(exact.lat, exact.lon)) return { lat: Number(exact.lat), lon: Number(exact.lon) };
+  } catch (error) {
+    // Fall through to Photon.
+  }
+
+  const url = `${PHOTON_URL}?limit=5&q=${encodeURIComponent(`${building} ${street}, Florești`)}`;
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Photon error ${response.status}`);
+  const data = await response.json();
+  for (const feature of data.features || []) {
+    const props = feature.properties || {};
+    const coords = feature.geometry?.coordinates || [];
+    const lon = Number(coords[0]);
+    const lat = Number(coords[1]);
+    if (!inFloresti(lat, lon)) continue;
+    const featureStreet = normalizeStreet(props.street || props.name || '');
+    if (featureStreet !== wantedStreet) continue;
+    if (normalizeText(props.housenumber || '') !== wantedHouse) continue;
+    const locality = normalizeText(`${props.city || ''}${props.district || ''}${props.county || ''}`);
+    if (locality && !locality.includes('floresti')) continue;
+    return { lat, lon };
+  }
+  const error = new Error('Exact house address not found in Florești');
+  error.response = { status: 404 };
+  throw error;
+}
+
+// ===== PUBLIC API FUNCTIONS =====
+
 export async function searchStreets(q, location = 'Florești') {
-  const { data } = await api.get('/search', { params: { q, location, lang: 'ro' } });
-  return data;
+  if (!BACKEND_URL) return localSearchStreets(q);
+  try {
+    const { data } = await api.get('/search', { params: { q, location, lang: 'ro' } });
+    if (data && Array.isArray(data.results) && data.results.length) return data;
+    return localSearchStreets(q);
+  } catch (error) {
+    return localSearchStreets(q);
+  }
+}
+
+function buildInstruction(step) {
+  const maneuver = step.maneuver || {};
+  const kind = maneuver.type || '';
+  const modifier = maneuver.modifier || '';
+  const name = step.name || '';
+  const directions = {
+    left: 'налево', right: 'направо', 'sharp left': 'резко налево', 'sharp right': 'резко направо',
+    'slight left': 'слегка налево', 'slight right': 'слегка направо', straight: 'прямо', uturn: 'развернитесь',
+  };
+  const direction = directions[modifier] || modifier;
+  if (kind === 'depart') return name ? `Начните движение по ${name}` : 'Начните движение';
+  if (kind === 'arrive') return 'Вы прибыли в пункт назначения';
+  if (kind === 'turn') return name ? `Поверните ${direction} на ${name}` : `Поверните ${direction}`;
+  if (kind === 'roundabout' || kind === 'rotary') {
+    const exit = maneuver.exit || 1;
+    return name ? `На круговом движении ${exit}-й съезд на ${name}` : `На кругу ${exit}-й съезд`;
+  }
+  if (kind === 'continue') return name ? `Продолжайте ${direction} по ${name}` : `Продолжайте ${direction}`;
+  return name ? `Двигайтесь по ${name}` : 'Продолжайте движение';
+}
+
+async function localRoute(fromLat, fromLon, toLat, toLon, profile = 'driving') {
+  const profiles = { driving: 'driving', car: 'driving', walking: 'walking', foot: 'walking', cycling: 'cycling' };
+  const kind = profiles[String(profile || 'driving').toLowerCase()] || 'driving';
+  const coords = `${fromLon},${fromLat};${toLon},${toLat}`;
+  const url = `${OSRM_URL}/route/v1/${kind}/${coords}?steps=true&geometries=geojson&overview=full&annotations=true`;
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`OSRM error ${response.status}`);
+  const data = await response.json();
+  if (data.code !== 'Ok' || !data.routes?.length) throw new Error('No route found');
+  const route = data.routes[0];
+  const steps = [];
+  for (const leg of route.legs || []) {
+    for (const step of leg.steps || []) {
+      const maneuver = step.maneuver || {};
+      steps.push({
+        distance: step.distance || 0,
+        duration: step.duration || 0,
+        name: step.name || '',
+        instruction: buildInstruction(step),
+        type: maneuver.type,
+        modifier: maneuver.modifier,
+        location: maneuver.location,
+        geometry: step.geometry,
+      });
+    }
+  }
+  return { distance: route.distance || 0, duration: route.duration || 0, geometry: route.geometry, steps };
 }
 
 export async function getRoute(fromLat, fromLon, toLat, toLon, profile = 'driving') {
-  const { data } = await api.post('/route', {
-    from_lat: fromLat, from_lon: fromLon, to_lat: toLat, to_lon: toLon, profile,
-  });
-  return data;
+  if (!BACKEND_URL) return localRoute(fromLat, fromLon, toLat, toLon, profile);
+  try {
+    const { data } = await api.post('/route', {
+      from_lat: fromLat, from_lon: fromLon, to_lat: toLat, to_lon: toLon, profile,
+    });
+    return data;
+  } catch (error) {
+    return localRoute(fromLat, fromLon, toLat, toLon, profile);
+  }
 }
 
 export async function getStreetBuildings(street, city = 'Florești') {
-  const { data } = await api.get('/buildings', { params: { street_name: street, city, lang: 'ro' } });
-  return data.buildings || [];
+  if (!BACKEND_URL) return localStreetBuildings(street);
+  try {
+    const { data } = await api.get('/buildings', { params: { street_name: street, city, lang: 'ro' } });
+    if (data.buildings?.length) return data.buildings;
+  } catch (error) {
+    // Fall through to local houses.
+  }
+  try {
+    return await localStreetBuildings(street);
+  } catch (error) {
+    return [];
+  }
 }
 
 export async function geocodeBuilding(street, building, city = 'Florești') {
-  const { data } = await api.get('/geocode', { params: { street, building, city } });
-  return data;
+  if (!BACKEND_URL) return localGeocode(street, building);
+  try {
+    const { data } = await api.get('/geocode', { params: { street, building, city } });
+    return data;
+  } catch (error) {
+    return localGeocode(street, building);
+  }
 }
 
 const FALLBACK_STYLE_URL = {
@@ -62,43 +273,39 @@ export function formatDuration(s) {
 }
 
 export function haversine(lat1, lon1, lat2, lon2) {
-  const R = 6371000;
-  const toRad = (d) => d * Math.PI / 180;
-  const dLat = toRad(lat2 - lat1);
-  const dLon = toRad(lon2 - lon1);
-  const a = Math.sin(dLat / 2) ** 2 +
-            Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
-            Math.sin(dLon / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(a));
+  return distanceMeters(lat1, lon1, lat2, lon2);
 }
 
-// ===== ISTORIC CĂUTĂRI =====
-export async function saveSearch(query) {
-  try {
-    const { data } = await api.post('/search/save', null, { params: { query } });
-    return data;
-  } catch (err) {
-    console.warn('Failed to save search:', err);
-    return null;
-  }
-}
+// ===== ISTORIC CĂUTĂRI (local, in browser) =====
+const HISTORY_KEY = 'navigator_md_search_history';
 
-export async function getSearchHistory(limit = 20) {
+function readHistory() {
   try {
-    const { data } = await api.get('/search/history', { params: { limit } });
-    return data.history || [];
-  } catch (err) {
-    console.warn('Failed to get search history:', err);
+    const raw = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
+    return Array.isArray(raw) ? raw : [];
+  } catch (error) {
     return [];
   }
 }
 
+function writeHistory(items) {
+  try { localStorage.setItem(HISTORY_KEY, JSON.stringify(items.slice(0, 100))); } catch (error) { /* ignore */ }
+}
+
+export async function saveSearch(query) {
+  const text = String(query || '').trim();
+  if (!text) return null;
+  const items = readHistory().filter((item) => item.query !== text);
+  items.unshift({ id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, query: text, timestamp: new Date().toISOString() });
+  writeHistory(items);
+  return { message: 'Search saved' };
+}
+
+export async function getSearchHistory(limit = 20) {
+  return readHistory().slice(0, limit);
+}
+
 export async function deleteSearch(searchId) {
-  try {
-    const { data } = await api.delete(`/search/history/${searchId}`);
-    return data;
-  } catch (err) {
-    console.warn('Failed to delete search:', err);
-    return null;
-  }
+  writeHistory(readHistory().filter((item) => item.id !== searchId));
+  return { message: 'Search deleted' };
 }
