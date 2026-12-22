@@ -351,6 +351,8 @@ def _vector_style() -> dict[str, Any]:
         "layers": [
             {"id": "background", "type": "background", "paint": {"background-color": "#f7f3ea"}},
             {"id": "landuse", "type": "fill", "source": "openmaptiles", "source-layer": "landuse", "paint": {"fill-color": "#f2ede1", "fill-opacity": 0.8}},
+            {"id": "landuse-green", "type": "fill", "source": "openmaptiles", "source-layer": "landuse", "filter": ["match", ["get", "class"], ["stadium", "pitch", "playground", "park", "garden", "sports_centre", "recreation_ground", "zoo"], True, False], "paint": {"fill-color": "#d5e8c4", "fill-opacity": 0.95}},
+            {"id": "landuse-green-outline", "type": "line", "source": "openmaptiles", "source-layer": "landuse", "filter": ["match", ["get", "class"], ["stadium", "pitch", "playground", "park", "garden", "sports_centre", "recreation_ground", "zoo"], True, False], "paint": {"line-color": "#b8d3a3", "line-width": ["interpolate", ["linear"], ["zoom"], 13, 0.5, 18, 1.6]}},
             {"id": "landcover", "type": "fill", "source": "openmaptiles", "source-layer": "landcover", "filter": ["match", ["get", "class"], ["wood", "grass", "farmland"], True, False], "paint": {"fill-color": "#e4ecd6", "fill-opacity": 0.7}},
             {"id": "park", "type": "fill", "source": "openmaptiles", "source-layer": "park", "paint": {"fill-color": "#dfe9cf", "fill-opacity": 0.75}},
             {"id": "water", "type": "fill", "source": "openmaptiles", "source-layer": "water", "paint": {"fill-color": "#cfe3f3"}},
