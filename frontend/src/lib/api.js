@@ -11,7 +11,10 @@ export const api = axios.create({ baseURL: API, timeout: 45000 });
 
 const FLORESTI_CENTER = { lat: 47.89286, lon: 28.29854 };
 const MAX_DISTANCE_METERS = 4000;
-const OVERPASS_URL = 'https://overpass.openstreetmap.fr/api/interpreter';
+const OVERPASS_URLS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.openstreetmap.fr/api/interpreter',
+];
 const PHOTON_URL = 'https://photon.komoot.io/api/';
 const OSRM_URL = 'https://router.project-osrm.org';
 
@@ -91,18 +94,44 @@ function localSearchStreets(q) {
 
 let housesPromise = null;
 
+const HOUSES_CACHE_KEY = 'floresti-houses-v2';
+const HOUSES_CACHE_TTL = 7 * 24 * 60 * 60 * 1000;
+
 function loadAllHouses() {
-  if (!housesPromise) {
-    housesPromise = (async () => {
-      const query = '[out:json][timeout:30];(node(around:2500,47.89286,28.29854)["addr:housenumber"]["addr:street"];way(around:2500,47.89286,28.29854)["addr:housenumber"]["addr:street"];);out tags center;';
-      const response = await fetch(OVERPASS_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: `data=${encodeURIComponent(query)}`,
-      });
-      if (!response.ok) throw new Error(`Overpass error ${response.status}`);
-      const data = await response.json();
-      const map = new Map();
+  if (housesPromise) {
+    return housesPromise;
+  }
+  housesPromise = (async () => {
+    try {
+      const cached = localStorage.getItem(HOUSES_CACHE_KEY);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (parsed && parsed.time && Date.now() - parsed.time < HOUSES_CACHE_TTL && parsed.data) {
+          return new Map(Object.entries(parsed.data));
+        }
+      }
+    } catch (e) {
+      // Ignore cache errors and fetch again.
+    }
+    const query = '[out:json][timeout:30];(node(around:2500,47.89286,28.29854)["addr:housenumber"]["addr:street"];way(around:2500,47.89286,28.29854)["addr:housenumber"]["addr:street"];);out tags center;';
+    let data = null;
+    let lastError = null;
+    for (const url of OVERPASS_URLS) {
+      try {
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: `data=${encodeURIComponent(query)}`,
+        });
+        if (!response.ok) throw new Error(`Overpass error ${response.status}`);
+        data = await response.json();
+        break;
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    if (!data) throw (lastError || new Error('Overpass unavailable'));
+    const map = new Map();
       for (const element of data.elements || []) {
         const tags = element.tags || {};
         // Keep the street type in the key: Bulevardul Victoriei and Strada Victoriei are different streets.
@@ -117,9 +146,13 @@ function loadAllHouses() {
         if (!map.has(street)) map.set(street, []);
         map.get(street).push({ number, lat, lon });
       }
+      try {
+        localStorage.setItem(HOUSES_CACHE_KEY, JSON.stringify({ time: Date.now(), data: Object.fromEntries(map) }));
+      } catch (e) {
+        // Ignore storage errors.
+      }
       return map;
     })().catch((error) => { housesPromise = null; throw error; });
-  }
   return housesPromise;
 }
 
