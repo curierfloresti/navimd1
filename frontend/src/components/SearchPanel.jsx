@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Building2, ChevronRight, MapPin, Search, X } from 'lucide-react';
-import { deleteSearch, geocodeBuilding, getSearchHistory, getStreetBuildings, saveSearch, searchStreets } from '../lib/api';
+import { geocodeBuilding, getStreetBuildings, saveSearch, searchStreets } from '../lib/api';
 import { addAddressToCache } from '../lib/searchCache';
 import { getCachedGeocode, setGeocodeCache } from '../lib/geocodeCache';
 
@@ -85,13 +85,9 @@ export default function SearchPanel({ onSelectDestination }) {
   const [selectedStreet, setSelectedStreet] = useState(null);
   const [buildingsLoading, setBuildingsLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [searchHistory, setSearchHistory] = useState([]);
   const debounceRef = useRef(null);
   const abortRef = useRef(null);
   const inputRef = useRef(null);
-
-  const loadHistory = async () => setSearchHistory(await getSearchHistory(10));
-  useEffect(() => { loadHistory(); }, []);
 
   const handleInputFocus = () => {
     setOpen(true);
@@ -129,7 +125,6 @@ export default function SearchPanel({ onSelectDestination }) {
         setError(items.length ? null : 'Nu am găsit această stradă în Florești.');
         if (items.length) {
           await saveSearch(query);
-          loadHistory();
           // Streets found locally come without house numbers; load them in one request.
           const pending = items.filter((item) => !item.buildings?.length);
           if (pending.length) {
@@ -227,7 +222,6 @@ export default function SearchPanel({ onSelectDestination }) {
     abortRef.current?.abort();
     setQ(''); setSelectedStreet(null); setResults([]); setError(null); setBuildingsLoading(false);
   };
-  const handleDeleteHistoryItem = async (id) => { await deleteSearch(id); loadHistory(); };
 
   return (
     <div className="absolute left-3 right-3 z-30" style={{ top: 'calc(0.75rem + env(safe-area-inset-top, 0px))' }}>
@@ -247,10 +241,6 @@ export default function SearchPanel({ onSelectDestination }) {
               <div className="flex-1"><div className="text-black font-medium">{street.name}<span className="text-amber-600 text-xs ml-2">⭐</span></div><div className="text-black/60 text-xs">Florești · {!street.buildings?.length && street.count === 0 && !street.buildingsLoaded ? 'caut numerele...' : `${street.count} case`}</div></div><ChevronRight size={16} className="text-black/40" />
             </button>)}
           </>}
-          {q.trim().length === 1 && searchHistory.length > 0 && <div>
-            <div className="px-3 py-2 text-[12px] font-semibold text-black/70 border-b border-white/30">📜 Căutări recente</div>
-            {searchHistory.map((item) => <div key={item.id} className="flex items-center justify-between px-3 py-2 border-b border-white/30"><button onClick={() => setQ(item.query)} className="flex-1 text-left text-black">{item.query}</button><button onClick={() => handleDeleteHistoryItem(item.id)} className="text-black/40"><X size={14} /></button></div>)}
-          </div>}
         </>}
         {selectedStreet && <div className="p-3">
           {error && <div className="text-red-700 mb-2">{error}</div>}
