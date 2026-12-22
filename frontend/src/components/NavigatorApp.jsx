@@ -207,6 +207,7 @@ export default function NavigatorApp() {
 
   const [weather, setWeather] = useState(null);
   const [arrived, setArrived] = useState(false);
+  const [houseConfirm, setHouseConfirm] = useState(null);
 
   const [currentTime, setCurrentTime] = useState(new Date());
   useEffect(() => {
@@ -277,18 +278,18 @@ export default function NavigatorApp() {
           const layerId = layer.id;
           map.setLayoutProperty(layerId, 'text-size', [
             'interpolate', ['linear'], ['zoom'],
-            15, 13,
-            16, 18,
-            17, 24,
-            18, 30,
-            19, 36,
+            15, 9,
+            16, 11,
+            17, 12.5,
+            18, 14,
+            19, 15,
           ]);
-          map.setLayoutProperty(layerId, 'text-font', ['Noto Sans Bold']);
+          map.setLayoutProperty(layerId, 'text-font', ['Noto Sans Regular']);
           map.setLayoutProperty(layerId, 'text-allow-overlap', true);
           map.setLayoutProperty(layerId, 'text-ignore-placement', true);
-          map.setPaintProperty(layerId, 'text-halo-width', 2.5);
+          map.setPaintProperty(layerId, 'text-halo-width', 1);
           map.setPaintProperty(layerId, 'text-halo-color', '#ffffff');
-          map.setPaintProperty(layerId, 'text-color', '#1f1f1f');
+          map.setPaintProperty(layerId, 'text-color', '#555555');
         });
       } catch (e) {
         console.warn('Stilizare case eșuată:', e);
@@ -296,6 +297,23 @@ export default function NavigatorApp() {
     });
 
     map.on('error', (e) => console.warn('map err', e?.error?.message || e));
+    // A tap on a house number on the map asks before building a route to that house.
+    map.on('click', (e) => {
+      if (routeGeomRef.current) return;
+      const pad = 24;
+      const box = [[e.point.x - pad, e.point.y - pad], [e.point.x + pad, e.point.y + pad]];
+      let feats = [];
+      try { feats = map.queryRenderedFeatures(box, { layers: ['housenumber'] }); } catch (err) { return; }
+      const hit = feats.find((f) => f.properties && f.properties.housenumber);
+      if (!hit) return;
+      const coords = hit.geometry && hit.geometry.coordinates;
+      setError(null);
+      setHouseConfirm({
+        number: String(hit.properties.housenumber),
+        lat: Array.isArray(coords) ? coords[1] : e.lngLat.lat,
+        lon: Array.isArray(coords) ? coords[0] : e.lngLat.lng,
+      });
+    });
     map.on('dragstart', () => setFollowing(false));
     mapRef.current = map;
     return () => {
@@ -692,6 +710,43 @@ export default function NavigatorApp() {
           rerouting={rerouting}
           userPos={snapPointRef.current || filteredUserPos}
         />
+      )}
+
+      {houseConfirm && (
+        <div
+          className="absolute inset-0 z-50 flex items-center justify-center px-4"
+          style={{ background: 'rgba(0,0,0,0.35)' }}
+          onClick={() => setHouseConfirm(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl p-5 shadow-2xl"
+            style={{ background: '#ffffff', color: '#111827' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="text-base font-bold">Casa nr. {houseConfirm.number}</div>
+            <div className="text-sm mt-1" style={{ color: '#4b5563' }}>Construiesc ruta până la această casă de la locația ta actuală?</div>
+            <div className="mt-4 flex gap-2">
+              <button
+                onClick={() => setHouseConfirm(null)}
+                className="flex-1 py-3 rounded-xl font-semibold"
+                style={{ background: '#e5e7eb', color: '#111827' }}
+              >
+                Anulează
+              </button>
+              <button
+                onClick={() => {
+                  const h = houseConfirm;
+                  setHouseConfirm(null);
+                  handleSelectDestination({ lat: h.lat, lon: h.lon, label: `Casa nr. ${h.number}, Florești` }, true);
+                }}
+                className="flex-1 py-3 rounded-xl font-semibold text-white"
+                style={{ background: '#f59e0b' }}
+              >
+                Construiește ruta
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
