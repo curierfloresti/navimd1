@@ -541,8 +541,14 @@ export default function NavigatorApp() {
     if (destMarkerRef.current) { destMarkerRef.current.remove(); destMarkerRef.current = null; }
     const map = mapRef.current;
     if (map) {
-      map.easeTo({ pitch: 0, bearing: 0, zoom: 18, duration: 600 });
+      const pos = displayPosRef.current;
+      if (pos) {
+        map.easeTo({ center: [pos.lon, pos.lat], pitch: 0, bearing: 0, zoom: 18.5, duration: 600 });
+      } else {
+        map.easeTo({ pitch: 0, bearing: 0, zoom: 18, duration: 600 });
+      }
     }
+    setFollowing(true);
     routeGeomRef.current = null;
     snapPointRef.current = null;
     setRoute(null); setRouteCoords(null); setDestination(null);
