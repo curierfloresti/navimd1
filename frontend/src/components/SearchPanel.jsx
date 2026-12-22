@@ -128,13 +128,21 @@ export default function SearchPanel({ onSelectDestination }) {
           // Streets found locally come without house numbers; load them in one request.
           const pending = items.filter((item) => !item.buildings?.length);
           if (pending.length) {
-            Promise.all(pending.map((item) => getStreetBuildings(item.name, PRIORITY_CITY).catch(() => [])))
+            Promise.all(pending.map((item) => getStreetBuildings(item.name, PRIORITY_CITY).catch(() => null)))
               .then((lists) => {
                 if (controller.signal.aborted) return;
-                const loaded = new Map(pending.map((item, index) => [item.name, lists[index] || []]));
-                setResults((current) => current.map((item) => (loaded.has(item.name)
-                  ? { ...item, buildings: loaded.get(item.name), count: loaded.get(item.name).length, buildingsLoaded: true }
-                  : item)));
+                const loaded = new Map(pending.map((item, index) => [item.name, lists[index]]));
+                // Hide streets without house numbers; keep them only if the house lookup failed.
+                setResults((current) => current
+                  .filter((item) => {
+                    if (!loaded.has(item.name)) return (item.buildings?.length || 0) > 0;
+                    const list = loaded.get(item.name);
+                    return list == null || list.length > 0;
+                  })
+                  .map((item) => {
+                    const list = loaded.get(item.name);
+                    return Array.isArray(list) ? { ...item, buildings: list, count: list.length, buildingsLoaded: true } : item;
+                  }));
               });
           }
         }
