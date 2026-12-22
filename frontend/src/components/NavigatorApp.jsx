@@ -681,6 +681,7 @@ export default function NavigatorApp() {
           navStarted={navStarted}
           onStart={startNavigation}
           rerouting={rerouting}
+          userPos={snapPointRef.current || filteredUserPos}
         />
       )}
     </div>

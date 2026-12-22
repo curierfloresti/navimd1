@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, Navigation as NavIcon, ArrowUp, ArrowUpLeft, ArrowUpRight, CornerUpLeft, CornerUpRight, RotateCcw, Flag, Play, Loader2 } from 'lucide-react';
-import { formatDistance, formatDuration } from '../lib/api';
+import { formatDistance, formatDuration, haversine } from '../lib/api';
 
 function maneuverIcon(step) {
   if (!step) return <ArrowUp />;
@@ -15,11 +15,20 @@ function maneuverIcon(step) {
   return <ArrowUp />;
 }
 
-export default function NavigationPanel({ route, currentStep, destination, onCancel, onFinish, navStarted, onStart, rerouting }) {
-  const step = route?.steps?.[currentStep] || route?.steps?.[0];
-  const remainingSteps = route?.steps?.slice(currentStep) || [];
-  const remainingDist = remainingSteps.reduce((a, s) => a + (s.distance || 0), 0);
-  const remainingDur = remainingSteps.reduce((a, s) => a + (s.duration || 0), 0);
+export default function NavigationPanel({ route, currentStep, destination, onCancel, onFinish, navStarted, onStart, rerouting, userPos }) {
+  const steps = route?.steps || [];
+  const step = steps[currentStep] || steps[0];
+  const remainingSteps = steps.slice(currentStep);
+  // OSRM step.distance is the road length AFTER the maneuver, so measure the
+  // distance to the next maneuver from the current position.
+  const lead = userPos && step?.location
+    ? haversine(userPos.lat, userPos.lon, step.location[1], step.location[0])
+    : 0;
+  const remainingDist = lead + remainingSteps.reduce((a, s) => a + (s.distance || 0), 0);
+  const prev = steps[currentStep - 1];
+  const speedStep = prev && prev.distance > 0 ? prev : step;
+  const leadDur = speedStep && speedStep.distance > 0 ? lead * (speedStep.duration || 0) / speedStep.distance : 0;
+  const remainingDur = remainingSteps.reduce((a, s) => a + (s.duration || 0), 0) + leadDur;
 
   // Ceas digital în panoul superior (doar în navigare)
   const [currentTime, setCurrentTime] = useState(new Date());
@@ -44,7 +53,7 @@ export default function NavigationPanel({ route, currentStep, destination, onCan
               </div>
               <div className="flex-1 min-w-0">
                 <div className="text-[12px] text-amber-700 font-semibold leading-none mb-0.5">
-                  через {formatDistance(step.distance)}
+                  через {formatDistance(lead)}
                 </div>
                 <div className="text-[14px] leading-tight line-clamp-2 text-black font-medium">{step.instruction}</div>
               </div>
