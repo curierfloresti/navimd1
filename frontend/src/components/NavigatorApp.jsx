@@ -306,12 +306,19 @@ export default function NavigatorApp() {
       try { feats = map.queryRenderedFeatures(box, { layers: ['housenumber'] }); } catch (err) { return; }
       const hit = feats.find((f) => f.properties && f.properties.housenumber);
       if (!hit) return;
+      // Use the tapped point; vector tile point geometry is not always in lng/lat.
+      const tapLat = e.lngLat.lat;
+      const tapLon = e.lngLat.lng;
       const coords = hit.geometry && hit.geometry.coordinates;
+      const fLat = Array.isArray(coords) ? Number(coords[1]) : NaN;
+      const fLon = Array.isArray(coords) ? Number(coords[0]) : NaN;
+      const useFeature = Number.isFinite(fLat) && Number.isFinite(fLon)
+        && Math.abs(fLat - tapLat) < 0.01 && Math.abs(fLon - tapLon) < 0.01;
       setError(null);
       setHouseConfirm({
         number: String(hit.properties.housenumber),
-        lat: Array.isArray(coords) ? coords[1] : e.lngLat.lat,
-        lon: Array.isArray(coords) ? coords[0] : e.lngLat.lng,
+        lat: useFeature ? fLat : tapLat,
+        lon: useFeature ? fLon : tapLon,
       });
     });
     map.on('dragstart', () => setFollowing(false));
@@ -737,6 +744,7 @@ export default function NavigatorApp() {
                 onClick={() => {
                   const h = houseConfirm;
                   setHouseConfirm(null);
+                  if (!Number.isFinite(h.lat) || !Number.isFinite(h.lon)) return;
                   handleSelectDestination({ lat: h.lat, lon: h.lon, label: `Casa nr. ${h.number}, Florești` }, true);
                 }}
                 className="flex-1 py-3 rounded-xl font-semibold text-white"
