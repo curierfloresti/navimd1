@@ -144,6 +144,18 @@ export default function SearchPanel({ onSelectDestination }) {
         if (items.length) {
           await saveSearch(query);
           loadHistory();
+          // Streets found locally come without house numbers; load them in one request.
+          const pending = items.filter((item) => !item.buildings?.length);
+          if (pending.length) {
+            Promise.all(pending.map((item) => getStreetBuildings(item.name, PRIORITY_CITY).catch(() => [])))
+              .then((lists) => {
+                if (controller.signal.aborted) return;
+                const loaded = new Map(pending.map((item, index) => [item.name, lists[index] || []]));
+                setResults((current) => current.map((item) => (loaded.has(item.name)
+                  ? { ...item, buildings: loaded.get(item.name), count: loaded.get(item.name).length, buildingsLoaded: true }
+                  : item)));
+              });
+          }
         }
       } catch (e) {
         if (!controller.signal.aborted) {
@@ -280,7 +292,7 @@ export default function SearchPanel({ onSelectDestination }) {
             {!loading && !error && results.length === 0 && <div className="px-4 py-3 text-black/70">Nu există rezultate în Florești.</div>}
             {results.map((street) => <button key={street.id} onClick={() => handleStreetClick(street)} className="w-full text-left px-3 py-2.5 flex gap-3 border-b border-white/30 bg-amber-50/30">
               <div className="w-9 h-9 rounded-full bg-amber-500/70 flex items-center justify-center text-white"><MapPin size={18} /></div>
-              <div className="flex-1"><div className="text-black font-medium">{street.name}<span className="text-amber-600 text-xs ml-2">⭐</span></div><div className="text-black/60 text-xs">Florești · {street.count} case</div></div><ChevronRight size={16} className="text-black/40" />
+              <div className="flex-1"><div className="text-black font-medium">{street.name}<span className="text-amber-600 text-xs ml-2">⭐</span></div><div className="text-black/60 text-xs">Florești · {!street.buildings?.length && street.count === 0 && !street.buildingsLoaded ? 'caut numerele...' : `${street.count} case`}</div></div><ChevronRight size={16} className="text-black/40" />
             </button>)}
           </>}
           {q.trim().length === 1 && searchHistory.length > 0 && <div>
