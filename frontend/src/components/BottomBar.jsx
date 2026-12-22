@@ -3,10 +3,10 @@ import { MapPin, Bus, Route, Menu } from 'lucide-react';
 
 export default function BottomBar() {
   const items = [
-    { icon: MapPin, label: 'Места' },
-    { icon: Bus, label: 'Транспорт' },
-    { icon: Route, label: 'Маршрут' },
-    { icon: Menu, label: 'Ещё' },
+    { icon: MapPin, label: 'Locuri' },
+    { icon: Bus, label: 'Transport' },
+    { icon: Route, label: 'Rută' },
+    { icon: Menu, label: 'Mai mult' },
   ];
   return (
     <div className="absolute bottom-0 left-0 right-0 z-20 bg-white border-t border-stone-200 px-2 pt-1.5 pb-[max(env(safe-area-inset-bottom),6px)]">

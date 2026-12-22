@@ -13,8 +13,7 @@ Aplicație de navigare pentru Moldova cu prioritate pentru orașul **Florești**
 - 🔍 Căutare străzi cu prioritate pe Florești (API map.md)
 - 🏠 Listă cu numere de case după selectarea străzii
 - 📍 Construire automată a traseului de la GPS la adresa selectată
-- 🎤 Navigare vocală pas cu pas în limba rusă
-- 🗺️ Mod 3D la apăsarea "Старт" — zoom 17.5, pitch 55°, rotație după direcție
+- 🗺️ Mod 3D la apăsarea "Pornire" — zoom 17.5, pitch 55°, rotație după direcție
 - 🔄 Recalculare automată dacă deviezi >40m de la traseu
 
 ## Pornire locală

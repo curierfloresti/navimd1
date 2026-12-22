@@ -223,19 +223,19 @@ function buildInstruction(step) {
   const modifier = maneuver.modifier || '';
   const name = step.name || '';
   const directions = {
-    left: 'налево', right: 'направо', 'sharp left': 'резко налево', 'sharp right': 'резко направо',
-    'slight left': 'слегка налево', 'slight right': 'слегка направо', straight: 'прямо', uturn: 'развернитесь',
+    left: 'la stânga', right: 'la dreapta', 'sharp left': 'brusc la stânga', 'sharp right': 'brusc la dreapta',
+    'slight left': 'ușor la stânga', 'slight right': 'ușor la dreapta', straight: 'drept înainte', uturn: 'întoarceți-vă',
   };
   const direction = directions[modifier] || modifier;
-  if (kind === 'depart') return name ? `Начните движение по ${name}` : 'Начните движение';
-  if (kind === 'arrive') return 'Вы прибыли в пункт назначения';
-  if (kind === 'turn') return name ? `Поверните ${direction} на ${name}` : `Поверните ${direction}`;
+  if (kind === 'depart') return name ? `Începeți deplasarea pe ${name}` : 'Începeți deplasarea';
+  if (kind === 'arrive') return 'Ați ajuns la destinație';
+  if (kind === 'turn') return name ? `Virați ${direction} pe ${name}` : `Virați ${direction}`;
   if (kind === 'roundabout' || kind === 'rotary') {
     const exit = maneuver.exit || 1;
-    return name ? `На круговом движении ${exit}-й съезд на ${name}` : `На кругу ${exit}-й съезд`;
+    return name ? `La sensul giratoriu, luați ieșirea ${exit} spre ${name}` : `La sensul giratoriu, luați ieșirea ${exit}`;
   }
-  if (kind === 'continue') return name ? `Продолжайте ${direction} по ${name}` : `Продолжайте ${direction}`;
-  return name ? `Двигайтесь по ${name}` : 'Продолжайте движение';
+  if (kind === 'continue') return name ? `Continuați ${direction} pe ${name}` : `Continuați ${direction}`;
+  return name ? `Mergeți pe ${name}` : 'Continuați deplasarea';
 }
 
 async function localRoute(fromLat, fromLon, toLat, toLon, profile = 'driving') {
@@ -325,17 +325,17 @@ export const STYLE_URL = process.env.REACT_APP_MAP_STYLE_URL
 
 export function formatDistance(m) {
   if (m == null) return '';
-  if (m < 1000) return `${Math.round(m)} м`;
-  return `${(m / 1000).toFixed(m < 10000 ? 1 : 0)} км`;
+  if (m < 1000) return `${Math.round(m)} m`;
+  return `${(m / 1000).toFixed(m < 10000 ? 1 : 0)} km`;
 }
 
 export function formatDuration(s) {
   if (s == null) return '';
   const mins = Math.round(s / 60);
-  if (mins < 60) return `${mins} мин`;
+  if (mins < 60) return `${mins} min`;
   const h = Math.floor(mins / 60);
   const m = mins % 60;
-  return `${h} ч ${m} мин`;
+  return `${h} h ${m} min`;
 }
 
 export function haversine(lat1, lon1, lat2, lon2) {

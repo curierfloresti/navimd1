@@ -512,20 +512,20 @@ async def geocode(street: str = Query(..., min_length=1), building: str = Query(
 def build_instruction(step: dict[str, Any]) -> str:
     maneuver = step.get("maneuver") or {}
     kind, modifier, name = maneuver.get("type", ""), maneuver.get("modifier", ""), step.get("name", "")
-    directions = {"left": "налево", "right": "направо", "sharp left": "резко налево", "sharp right": "резко направо", "slight left": "слегка налево", "slight right": "слегка направо", "straight": "прямо", "uturn": "развернитесь"}
+    directions = {"left": "la stânga", "right": "la dreapta", "sharp left": "brusc la stânga", "sharp right": "brusc la dreapta", "slight left": "ușor la stânga", "slight right": "ușor la dreapta", "straight": "drept înainte", "uturn": "întoarceți-vă"}
     direction = directions.get(modifier, modifier)
     if kind == "depart":
-        return f"Начните движение по {name}" if name else "Начните движение"
+        return f"Începeți deplasarea pe {name}" if name else "Începeți deplasarea"
     if kind == "arrive":
-        return "Вы прибыли в пункт назначения"
+        return "Ați ajuns la destinație"
     if kind == "turn":
-        return f"Поверните {direction} на {name}" if name else f"Поверните {direction}"
+        return f"Virați {direction} pe {name}" if name else f"Virați {direction}"
     if kind in ("roundabout", "rotary"):
         exit_number = maneuver.get("exit", 1)
-        return f"На круговом движении {exit_number}-й съезд на {name}" if name else f"На кругу {exit_number}-й съезд"
+        return f"La sensul giratoriu, luați ieșirea {exit_number} spre {name}" if name else f"La sensul giratoriu, luați ieșirea {exit_number}"
     if kind == "continue":
-        return f"Продолжайте {direction} по {name}" if name else f"Продолжайте {direction}"
-    return f"Двигайтесь по {name}" if name else "Продолжайте движение"
+        return f"Continuați {direction} pe {name}" if name else f"Continuați {direction}"
+    return f"Mergeți pe {name}" if name else "Continuați deplasarea"
 
 
 @api_router.post("/route")

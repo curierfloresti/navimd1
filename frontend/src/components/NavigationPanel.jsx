@@ -53,7 +53,7 @@ export default function NavigationPanel({ route, currentStep, destination, onCan
               </div>
               <div className="flex-1 min-w-0">
                 <div className="text-[12px] text-amber-700 font-semibold leading-none mb-0.5">
-                  через {formatDistance(lead)}
+                  peste {formatDistance(lead)}
                 </div>
                 <div className="text-[14px] leading-tight line-clamp-2 text-black font-medium">{step.instruction}</div>
               </div>
@@ -65,7 +65,7 @@ export default function NavigationPanel({ route, currentStep, destination, onCan
           {rerouting && (
             <div className="mt-2 mx-auto w-fit bg-black/40 backdrop-blur-sm text-white text-[12px] rounded-full px-3 py-1.5 flex items-center gap-2">
               <Loader2 size={14} className="animate-spin" />
-              Перестраиваю маршрут…
+              Recalculez ruta…
             </div>
           )}
         </div>
@@ -76,7 +76,7 @@ export default function NavigationPanel({ route, currentStep, destination, onCan
           <>
             <div className="flex items-start justify-between gap-2 mb-3 min-w-0">
               <div className="flex-1 min-w-0">
-                <div className="text-[11px] text-black/70 leading-none mb-1">Маршрут</div>
+                <div className="text-[11px] text-black/70 leading-none mb-1">Rută</div>
                 <div className="flex items-baseline gap-2 flex-wrap">
                   <div className="text-[22px] font-bold text-black leading-none">{formatDuration(remainingDur)}</div>
                   <div className="text-[14px] text-black/70 leading-none">{formatDistance(remainingDist)}</div>
@@ -90,13 +90,13 @@ export default function NavigationPanel({ route, currentStep, destination, onCan
               </button>
             </div>
             <button onClick={onStart} className="w-full py-3.5 rounded-xl bg-amber-500 text-white font-semibold flex items-center justify-center gap-2">
-              <Play size={20} fill="currentColor" /> Старт
+              <Play size={20} fill="currentColor" /> Pornire
             </button>
           </>
         ) : (
           <div className="flex items-center justify-between gap-2 min-w-0">
             <div className="flex-1 min-w-0">
-              <div className="text-[11px] text-black/70 leading-none mb-1">До цели</div>
+              <div className="text-[11px] text-black/70 leading-none mb-1">Până la destinație</div>
               <div className="flex items-baseline gap-2 flex-wrap">
                 <div className="text-[18px] font-bold text-black leading-none">{formatDuration(remainingDur)}</div>
                 <div className="text-[13px] text-black/70 leading-none">{formatDistance(remainingDist)}</div>
@@ -104,7 +104,7 @@ export default function NavigationPanel({ route, currentStep, destination, onCan
               {destination?.label && <div className="text-[11px] text-black/60 truncate mt-1">{destination.label}</div>}
             </div>
             <button onClick={onFinish || onCancel} className="px-3.5 py-2.5 rounded-xl bg-red-500 text-white text-[13px] font-semibold">
-              Завершить
+              Termină
             </button>
           </div>
         )}

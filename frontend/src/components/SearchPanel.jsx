@@ -227,7 +227,7 @@ export default function SearchPanel({ onSelectDestination }) {
     <div className="absolute left-3 right-3 z-30" style={{ top: 'calc(0.75rem + env(safe-area-inset-top, 0px))' }}>
       <div className="bg-white/30 backdrop-blur-sm border border-white/40 rounded-xl flex items-center px-3 py-2 gap-2">
         {selectedStreet ? <button onClick={() => { setSelectedStreet(null); setError(null); }} className="text-black/70"><ArrowLeft size={20} /></button> : <Search size={20} className="text-black/70" />}
-        <input ref={inputRef} type="text" value={selectedStreet ? `${selectedStreet.name}, ${PRIORITY_CITY}` : q} onChange={handleInputChange} onFocus={handleInputFocus} placeholder={selectedStreet ? 'Выберите номер дома...' : 'Поиск улицы...'} className="flex-1 outline-none text-black placeholder:text-black/50 bg-transparent" />
+        <input ref={inputRef} type="text" value={selectedStreet ? `${selectedStreet.name}, ${PRIORITY_CITY}` : q} onChange={handleInputChange} onFocus={handleInputFocus} placeholder={selectedStreet ? 'Alegeți numărul casei...' : 'Caută strada...'} className="flex-1 outline-none text-black placeholder:text-black/50 bg-transparent" />
         {(q || selectedStreet) && <button onClick={reset} className="text-black/50"><X size={18} /></button>}
       </div>
       {(open || selectedStreet) && <div className="mt-2 bg-white/30 backdrop-blur-sm border border-white/40 rounded-xl max-h-[60vh] overflow-auto">
@@ -245,7 +245,7 @@ export default function SearchPanel({ onSelectDestination }) {
         {selectedStreet && <div className="p-3">
           {error && <div className="text-red-700 mb-2">{error}</div>}
           {buildingsLoading ? <div className="px-1 py-2 text-black/70">Caut numerele de casă...</div> : <>
-            <div className="text-black font-bold mb-2">Выберите номер дома ({selectedStreet.buildings?.length || 0}):</div>
+            <div className="text-black font-bold mb-2">Alegeți numărul casei ({selectedStreet.buildings?.length || 0}):</div>
             {selectedStreet.buildings?.length ? <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">{(selectedStreet.buildings || []).map((building) => <button key={building} onClick={() => handleBuildingClick(building)} className="px-2 py-3 rounded-xl bg-white/40 border border-white/50 text-black font-bold flex justify-center gap-1"><Building2 size={13} className="text-black/60" /> {building}</button>)}</div>
               : <div className="px-1 py-2 text-black/70">Nu am găsit numere de casă pentru această stradă.</div>}
           </>}
