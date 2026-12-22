@@ -36,7 +36,7 @@ export default function NavigationPanel({ route, currentStep, destination, onCan
   return (
     <>
       {navStarted && step && (
-        <div className="absolute top-2 left-2 right-2 z-30">
+        <div className="absolute left-2 right-2 z-30" style={{ top: 'calc(0.5rem + env(safe-area-inset-top, 0px))' }}>
           <div className="bg-white/20 backdrop-blur-sm border border-white/30 rounded-2xl shadow-lg px-3 py-2.5 flex items-center justify-between gap-2.5">
             <div className="flex items-center gap-2.5 flex-1 min-w-0">
               <div className="w-11 h-11 rounded-xl bg-amber-500/80 flex items-center justify-center text-white shrink-0">

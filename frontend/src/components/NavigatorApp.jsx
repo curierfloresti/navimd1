@@ -591,7 +591,7 @@ export default function NavigatorApp() {
         />
       )}
 
-      <div className="absolute left-4 right-4 bottom-4 z-10 pointer-events-none">
+      <div className="absolute left-4 right-4 z-10 pointer-events-none" style={{ bottom: 'calc(1rem + env(safe-area-inset-bottom, 0px))' }}>
         <div className={`pointer-events-auto mx-auto w-full max-w-[1050px] rounded-2xl px-6 py-3 shadow-lg border backdrop-blur-sm flex items-center ${isNight ? 'bg-black/55 text-white border-white/10' : 'bg-white/30 text-black border-white/30'}`}>
           <div className="flex items-center gap-2">
             <div className={`rounded-lg h-10 w-10 flex items-center justify-center text-xl ${isNight ? 'bg-white/06' : 'bg-white/70'}`}>
@@ -611,7 +611,7 @@ export default function NavigatorApp() {
         </div>
       </div>
 
-      <div className="absolute right-3 bottom-48 z-30 flex flex-col gap-2">
+      <div className="absolute right-3 z-30 flex flex-col gap-2" style={{ bottom: 'calc(12rem + env(safe-area-inset-bottom, 0px))' }}>
         <button
           onClick={recenter}
           className="w-11 h-11 rounded-full bg-white/30 backdrop-blur-sm border border-white/40 shadow-md flex items-center justify-center text-black/80 active:scale-95 transition-transform"

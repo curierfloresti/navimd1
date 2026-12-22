@@ -271,7 +271,7 @@ export default function SearchPanel({ onSelectDestination }) {
   };
 
   return (
-    <div className="absolute top-3 left-3 right-3 z-30">
+    <div className="absolute left-3 right-3 z-30" style={{ top: 'calc(0.75rem + env(safe-area-inset-top, 0px))' }}>
       <div className="bg-white/30 backdrop-blur-sm border border-white/40 rounded-xl flex items-center px-3 py-2 gap-2">
         {selectedStreet ? <button onClick={() => { setSelectedStreet(null); setError(null); }} className="text-black/70"><ArrowLeft size={20} /></button> : <Search size={20} className="text-black/70" />}
         <input ref={inputRef} type="text" value={selectedStreet ? `${selectedStreet.name}, ${PRIORITY_CITY}` : q} onChange={handleInputChange} onFocus={handleInputFocus} placeholder={selectedStreet ? 'Выберите номер дома...' : 'Поиск улицы...'} className="flex-1 outline-none text-black placeholder:text-black/50 bg-transparent" />
