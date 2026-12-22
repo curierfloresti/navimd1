@@ -678,14 +678,6 @@ export default function NavigatorApp() {
         />
       )}
 
-      {!rawUserPos && !error && !arrived && (
-        <div className="absolute left-3 right-3 z-40 flex justify-center pointer-events-none" style={{ top: 'calc(4.5rem + env(safe-area-inset-top, 0px))' }}>
-          <div className="pointer-events-auto flex items-center gap-2 rounded-xl bg-blue-600/95 text-white text-sm px-3 py-2 shadow-lg max-w-[92%]">
-            <span>Se așteaptă semnal GPS...</span>
-          </div>
-        </div>
-      )}
-
       {error && !arrived && (
         <div className="absolute left-3 right-3 z-40 flex justify-center pointer-events-none" style={{ top: 'calc(4.5rem + env(safe-area-inset-top, 0px))' }}>
           <div className="pointer-events-auto flex items-center gap-2 rounded-xl bg-red-600/95 text-white text-sm px-3 py-2 shadow-lg max-w-[92%]">
