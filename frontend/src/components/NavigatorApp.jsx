@@ -191,6 +191,8 @@ export default function NavigatorApp() {
   const animDurationRef = useRef(900);
   const displayPosRef = useRef(null);
   const followingRef = useRef(false);
+  const compassRef = useRef(null);
+  const routeRef = useRef(null);
 
   const [mapReady, setMapReady] = useState(false);
   const [mapInstance, setMapInstance] = useState(null);
@@ -205,6 +207,8 @@ export default function NavigatorApp() {
   const [error, setError] = useState(null);
   const [following, setFollowing] = useState(true);
   useEffect(() => { followingRef.current = following; }, [following]);
+  useEffect(() => { compassRef.current = compass; }, [compass]);
+  useEffect(() => { routeRef.current = route; }, [route]);
   const [navStarted, setNavStarted] = useState(false);
   const [rerouting, setRerouting] = useState(false);
   const lastReroutedAtRef = useRef(0);
@@ -460,7 +464,7 @@ export default function NavigatorApp() {
         return;
       }
 
-      const bearing = compass ?? filtered.heading ?? 0;
+      const bearing = compassRef.current ?? filtered.heading ?? 0;
       if (navStarted && routeGeomRef.current && filtered) {
         const coords = routeGeomRef.current;
         if (coords.length >= 2) {
@@ -476,7 +480,7 @@ export default function NavigatorApp() {
           startSmoothAnimation(filtered.lat, filtered.lon, { navStarted: true, bearing, hasRoute: true });
         }
       } else {
-        startSmoothAnimation(filtered.lat, filtered.lon, { navStarted: false, bearing: 0, hasRoute: !!route });
+        startSmoothAnimation(filtered.lat, filtered.lon, { navStarted: false, bearing: 0, hasRoute: !!routeRef.current });
       }
     };
 
