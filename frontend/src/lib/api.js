@@ -374,7 +374,15 @@ async function photonStreetsForCity(q, city) {
 
 export async function searchStreets(q, cities = ['Florești']) {
   const cityList = (Array.isArray(cities) ? cities : [cities]).filter(Boolean);
-  const effective = cityList.length ? cityList : ['Florești'];
+  // Florești is always first, regardless of selection order.
+  const ordered = [...cityList].sort((a, b) => {
+    const aF = normalizeText(a) === 'floresti';
+    const bF = normalizeText(b) === 'floresti';
+    if (aF && !bF) return -1;
+    if (!aF && bF) return 1;
+    return 0;
+  });
+  const effective = ordered.length ? ordered : ['Florești'];
   const results = [];
   const seen = new Set();
   for (const city of effective) {
