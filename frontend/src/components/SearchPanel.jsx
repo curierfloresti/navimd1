@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Building2, ChevronRight, MapPin, Search, X } from 'lucide-react';
-import { geocodeBuilding, getStreetBuildings, saveSearch, searchStreets } from '../lib/api';
+import { geocodeBuilding, getCityCenter, getStreetBuildings, inCityArea, saveSearch, searchStreets } from '../lib/api';
+import { MOLDOVA_CITIES } from '../lib/moldovaCities';
 import { addAddressToCache } from '../lib/searchCache';
 import { getCachedGeocode, setGeocodeCache } from '../lib/geocodeCache';
 
@@ -85,9 +86,30 @@ export default function SearchPanel({ onSelectDestination }) {
   const [selectedStreet, setSelectedStreet] = useState(null);
   const [buildingsLoading, setBuildingsLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [adminOpen, setAdminOpen] = useState(false);
+  const [selectedCities, setSelectedCities] = useState(() => {
+    try {
+      const raw = localStorage.getItem('navigator_md_selected_cities');
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length) {
+        if (!parsed.includes('Florești')) parsed.unshift('Florești');
+        return parsed;
+      }
+    } catch (e) {}
+    return ['Florești'];
+  });
   const debounceRef = useRef(null);
   const abortRef = useRef(null);
   const inputRef = useRef(null);
+
+  useEffect(() => {
+    try { localStorage.setItem('navigator_md_selected_cities', JSON.stringify(selectedCities)); } catch (e) {}
+  }, [selectedCities]);
+
+  const toggleCity = (city) => {
+    if (city === 'Florești') return;
+    setSelectedCities((prev) => (prev.includes(city) ? prev.filter((c) => c !== city) : [...prev, city]));
+  };
 
   const handleInputFocus = () => {
     setOpen(true);
@@ -101,6 +123,14 @@ export default function SearchPanel({ onSelectDestination }) {
 
   useEffect(() => {
     const query = q.trim();
+    if (normalize(query) === 'admin') {
+      setAdminOpen(true);
+      setQ('');
+      setResults([]);
+      setError(null);
+      setLoading(false);
+      return undefined;
+    }
     if (query.length < 2) {
       setResults([]);
       setError(null);
@@ -115,32 +145,29 @@ export default function SearchPanel({ onSelectDestination }) {
     setError(null);
     debounceRef.current = setTimeout(async () => {
       try {
-        const data = await searchStreets(query, PRIORITY_CITY);
+        const data = await searchStreets(query, selectedCities);
         if (controller.signal.aborted) return;
-        // The API location parameter alone is not a filter; exclude all other towns.
         const items = (data.results || []).filter((item) => item.type === 'street')
-          .filter((item) => normalize(item.parent_name) === normalize(PRIORITY_CITY))
-          .map((item) => item.name === 'str. 9 Mai' ? { ...item, name: 'Strada 9 Mai' } : item);
+          .filter((item) => selectedCities.some((c) => normalize(c) === normalize(item.parent_name || item.city)))
+          .map((item) => (item.name === 'str. 9 Mai' && normalize(item.city || item.parent_name) === 'floresti') ? { ...item, name: 'Strada 9 Mai' } : item);
         setResults(items);
-        setError(items.length ? null : 'Nu am găsit această stradă în Florești.');
+        setError(items.length ? null : 'Nu am găsit această stradă în localitățile selectate.');
         if (items.length) {
           await saveSearch(query);
-          // Streets found locally come without house numbers; load them in one request.
           const pending = items.filter((item) => !item.buildings?.length);
           if (pending.length) {
-            Promise.all(pending.map((item) => getStreetBuildings(item.name, PRIORITY_CITY).catch(() => null)))
+            Promise.all(pending.map((item) => getStreetBuildings(item.name, item.city || item.parent_name).catch(() => null)))
               .then((lists) => {
                 if (controller.signal.aborted) return;
-                const loaded = new Map(pending.map((item, index) => [item.name, lists[index]]));
-                // Hide streets without house numbers; keep them only if the house lookup failed.
+                const loaded = new Map(pending.map((item, index) => [item.name + '|' + (item.city || item.parent_name), lists[index]]));
                 setResults((current) => current
                   .filter((item) => {
-                    if (!loaded.has(item.name)) return (item.buildings?.length || 0) > 0;
-                    const list = loaded.get(item.name);
+                    const list = loaded.get(item.name + '|' + (item.city || item.parent_name));
+                    if (list === undefined) return (item.buildings?.length || 0) > 0;
                     return list == null || list.length > 0;
                   })
                   .map((item) => {
-                    const list = loaded.get(item.name);
+                    const list = loaded.get(item.name + '|' + (item.city || item.parent_name));
                     return Array.isArray(list) ? { ...item, buildings: list, count: list.length, buildingsLoaded: true } : item;
                   }));
               });
@@ -156,19 +183,22 @@ export default function SearchPanel({ onSelectDestination }) {
       }
     }, 300);
     return () => { clearTimeout(debounceRef.current); controller.abort(); };
-  }, [q]);
+  }, [q, selectedCities]);
 
   const handleStreetClick = async (street) => {
-    const picked = street.name === 'str. 9 Mai' ? { ...street, name: 'Strada 9 Mai' } : street;
+    const city = street.city || street.parent_name || selectedCities[0] || 'Florești';
+    const picked = {
+      ...(street.name === 'str. 9 Mai' ? { ...street, name: 'Strada 9 Mai' } : street),
+      city,
+    };
     setSelectedStreet(picked);
     setError(null);
-    // Fallback street results (e.g. from Photon) come without house numbers.
     if (!picked.buildings?.length) {
       setBuildingsLoading(true);
       try {
-        const buildings = await getStreetBuildings(picked.name, PRIORITY_CITY);
+        const buildings = await getStreetBuildings(picked.name, city);
         setSelectedStreet((current) => (current && current.name === picked.name
-          ? { ...current, buildings, count: buildings.length }
+          ? { ...current, buildings, count: buildings.length, city }
           : current));
       } catch (e) {
         console.warn('Failed to load buildings', e);
@@ -178,17 +208,22 @@ export default function SearchPanel({ onSelectDestination }) {
     }
   };
 
-  const resolveAddress = async (street, building, cachedItem = null) => {
-    // Use existing cache only when it is within the Florești area.
-    if (cachedItem?.lat != null && cachedItem?.lon != null && isFlorestiCoordinate(cachedItem.lat, cachedItem.lon)) {
+  const resolveAddress = async (street, building, cachedItem = null, city = 'Florești') => {
+    const c = city || 'Florești';
+    if (cachedItem?.lat != null && cachedItem?.lon != null && await inCityArea(c, cachedItem.lat, cachedItem.lon)) {
       return { lat: Number(cachedItem.lat), lon: Number(cachedItem.lon) };
     }
-    const cached = getCachedGeocode(street, building, PRIORITY_CITY);
-    if (cached && isFlorestiCoordinate(cached.lat, cached.lon)) return cached;
+    const cached = getCachedGeocode(street, building, c);
+    if (cached && await inCityArea(c, cached.lat, cached.lon)) return cached;
 
-    const result = await geocodeBuilding(street, building, PRIORITY_CITY);
+    const result = await geocodeBuilding(street, building, c);
     const coordinates = extractCoordinates(result);
-    if (!isFlorestiResult(result, coordinates)) return null;
+    if (!coordinates) return null;
+    if (normalize(c) === 'floresti') {
+      if (!isFlorestiResult(result, coordinates)) return null;
+    } else {
+      if (!(await inCityArea(c, coordinates.lat, coordinates.lon))) return null;
+    }
     return { lat: coordinates.lat, lon: coordinates.lon };
   };
 
@@ -196,15 +231,16 @@ export default function SearchPanel({ onSelectDestination }) {
     if (!selectedStreet) return;
     setError(null);
     const street = selectedStreet.name;
+    const city = selectedStreet.city || 'Florești';
     const house = String(building).trim();
     let coordinates = null;
-    if (isMihaiViteazul(street) && house === '9') {
+    if (normalize(city) === 'floresti' && isMihaiViteazul(street) && house === '9') {
       coordinates = MIHAI_VITEAZUL_9;
-    } else if (normalize(street) === 'strada 9 mai' && MANUAL_COORDS[house]) {
+    } else if (normalize(city) === 'floresti' && normalize(street) === 'strada 9 mai' && MANUAL_COORDS[house]) {
       coordinates = MANUAL_COORDS[house];
     } else {
       try {
-        coordinates = await resolveAddress(street, house);
+        coordinates = await resolveAddress(street, house, null, city);
       } catch (e) {
         console.warn('Geocoding error', e);
         setError(e?.response?.status === 404
@@ -213,13 +249,12 @@ export default function SearchPanel({ onSelectDestination }) {
         return;
       }
     }
-    // Never use a generic city center/street centroid for a house destination.
-    if (!coordinates || !isFlorestiCoordinate(coordinates.lat, coordinates.lon)) {
-      setError('Nu am găsit o poziție validă pentru casa selectată în Florești. Verifică serviciul de geocodare.');
+    if (!coordinates || !(await inCityArea(city, coordinates.lat, coordinates.lon))) {
+      setError(`Nu am găsit o poziție validă pentru casa selectată în ${city}. Verifică serviciul de geocodare.`);
       return;
     }
-    addAddressToCache(street, house, PRIORITY_CITY, coordinates.lat, coordinates.lon);
-    onSelectDestination({ ...coordinates, label: `${street}, ${house}, ${PRIORITY_CITY}`, street, building, city: PRIORITY_CITY }, false);
+    addAddressToCache(street, house, city, coordinates.lat, coordinates.lon);
+    onSelectDestination({ ...coordinates, label: `${street}, ${house}, ${city}`, street, building: house, city }, false);
     resetAfterSelect();
   };
 
@@ -235,7 +270,7 @@ export default function SearchPanel({ onSelectDestination }) {
     <div className="absolute left-3 right-3 z-30" style={{ top: 'calc(0.75rem + env(safe-area-inset-top, 0px))' }}>
       <div className="bg-white/30 backdrop-blur-sm border border-white/40 rounded-xl flex items-center px-3 py-2 gap-2">
         {selectedStreet ? <button onClick={() => { setSelectedStreet(null); setError(null); }} className="text-black/70"><ArrowLeft size={20} /></button> : <Search size={20} className="text-black/70" />}
-        <input ref={inputRef} type="text" value={selectedStreet ? `${selectedStreet.name}, ${PRIORITY_CITY}` : q} onChange={handleInputChange} onFocus={handleInputFocus} placeholder={selectedStreet ? 'Alegeți numărul casei...' : 'Caută strada...'} className="flex-1 outline-none text-black placeholder:text-black/50 bg-transparent" />
+        <input ref={inputRef} type="text" value={selectedStreet ? `${selectedStreet.name}, ${selectedStreet.city || 'Florești'}` : q} onChange={handleInputChange} onFocus={handleInputFocus} placeholder={selectedStreet ? 'Alegeți numărul casei...' : 'Caută strada...'} className="flex-1 outline-none text-black placeholder:text-black/50 bg-transparent" />
         {(q || selectedStreet) && <button onClick={reset} className="text-black/50"><X size={18} /></button>}
       </div>
       {(open || selectedStreet) && <div className="mt-2 bg-white/30 backdrop-blur-sm border border-white/40 rounded-xl max-h-[60vh] overflow-auto">
@@ -243,22 +278,41 @@ export default function SearchPanel({ onSelectDestination }) {
           {q.trim().length >= 2 && <>
             {loading && <div className="px-4 py-3 text-black/70">Caut...</div>}
             {error && <div className="px-4 py-3 text-red-700">{error}</div>}
-            {!loading && !error && results.length === 0 && <div className="px-4 py-3 text-black/70">Nu există rezultate în Florești.</div>}
+            {!loading && !error && results.length === 0 && <div className="px-4 py-3 text-black/70">Nu există rezultate în localitățile selectate.</div>}
             {results.map((street) => <button key={street.id} onClick={() => handleStreetClick(street)} className="w-full text-left px-3 py-2.5 flex gap-3 border-b border-white/30 bg-amber-50/30">
               <div className="w-9 h-9 rounded-full bg-amber-500/70 flex items-center justify-center text-white"><MapPin size={18} /></div>
-              <div className="flex-1"><div className="text-black font-medium">{street.name}<span className="text-amber-600 text-xs ml-2">⭐</span></div><div className="text-black/60 text-xs">Florești · {!street.buildings?.length && street.count === 0 && !street.buildingsLoaded ? 'caut numerele...' : `${street.count} case`}</div></div><ChevronRight size={16} className="text-black/40" />
+              <div className="flex-1"><div className="text-black font-medium">{street.name}<span className="text-amber-600 text-xs ml-2">⭐</span></div><div className="text-black/60 text-xs">{street.city || street.parent_name} · {!street.buildings?.length && street.count === 0 && !street.buildingsLoaded ? 'caut numerele...' : `${street.count ?? street.buildings?.length ?? 0} case`}</div></div><ChevronRight size={16} className="text-black/40" />
             </button>)}
           </>}
         </>}
         {selectedStreet && <div className="p-3">
           {error && <div className="text-red-700 mb-2">{error}</div>}
           {buildingsLoading ? <div className="px-1 py-2 text-black/70">Caut numerele de casă...</div> : <>
-            <div className="text-black font-bold mb-2">Alegeți numărul casei ({selectedStreet.buildings?.length || 0}):</div>
+            <div className="text-black font-bold mb-2">Alegeți numărul casei ({selectedStreet.buildings?.length || 0}) în {selectedStreet.city || 'Florești'}:</div>
             {selectedStreet.buildings?.length ? <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">{(selectedStreet.buildings || []).map((building) => <button key={building} onClick={() => handleBuildingClick(building)} className="px-2 py-3 rounded-xl bg-white/40 border border-white/50 text-black font-bold flex justify-center gap-1"><Building2 size={13} className="text-black/60" /> {building}</button>)}</div>
               : <div className="px-1 py-2 text-black/70">Nu am găsit numere de casă pentru această stradă.</div>}
           </>}
         </div>}
       </div>}
+      {adminOpen && (
+        <div className="absolute inset-0 z-50 flex items-center justify-center px-4" style={{ background: 'rgba(0,0,0,0.35)' }} onClick={() => setAdminOpen(false)}>
+          <div className="w-full max-w-md rounded-2xl p-5 shadow-2xl max-h-[70vh] overflow-auto" style={{ background: '#ffffff', color: '#111827' }} onClick={(e) => e.stopPropagation()}>
+            <div className="text-base font-bold mb-1">Selectează orașele pentru căutare</div>
+            <div className="text-sm mb-3" style={{ color: '#4b5563' }}>Bifează orașele în care să se caute strada. Florești este întotdeauna primul.</div>
+            <div className="space-y-1">
+              {MOLDOVA_CITIES.map((city) => (
+                <label key={city} className="flex items-center gap-2 py-1 cursor-pointer">
+                  <input type="checkbox" checked={selectedCities.includes(city)} disabled={city === 'Florești'} onChange={() => toggleCity(city)} />
+                  <span>{city}</span>
+                </label>
+              ))}
+            </div>
+            <div className="mt-4 flex gap-2">
+              <button onClick={() => setAdminOpen(false)} className="flex-1 py-2 rounded-xl font-semibold" style={{ background: '#e5e7eb', color: '#111827' }}>Închide</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
