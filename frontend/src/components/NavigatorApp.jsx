@@ -247,9 +247,9 @@ export default function NavigatorApp() {
       container: mapContainerRef.current,
       style: STYLE_URL,
       center: DEFAULT_CENTER,
-      zoom: 17,
+      zoom: 18.5,
       minZoom: 6,
-      maxZoom: 17,
+      maxZoom: 19.5,
       attributionControl: false,
       pitchWithRotate: false,
       dragRotate: true,
@@ -270,9 +270,11 @@ export default function NavigatorApp() {
           const layerId = layer.id;
           map.setLayoutProperty(layerId, 'text-size', [
             'interpolate', ['linear'], ['zoom'],
-            14, 11,
-            16, 22,
-            17, 32,
+            14, 12,
+            16, 28,
+            17, 42,
+            18, 54,
+            19, 66,
           ]);
           map.setLayoutProperty(layerId, 'text-font', ['Metropolis Bold']);
           map.setLayoutProperty(layerId, 'text-allow-overlap', true);
@@ -344,7 +346,7 @@ export default function NavigatorApp() {
         const map = mapRef.current;
         map.flyTo({
           center: [filtered.lon, filtered.lat],
-          zoom: 17,
+          zoom: 18.5,
           duration: 1200,
         });
         setFollowing(true);
@@ -418,7 +420,7 @@ export default function NavigatorApp() {
       const bearing = compass ?? filteredUserPos.heading ?? 0;
       map.easeTo({
         center: [displayPos.lon, displayPos.lat],
-        zoom: 17,
+        zoom: 18.5,
         bearing: isNaN(bearing) ? 0 : bearing,
         pitch: 0,
         duration: 400,
@@ -427,7 +429,7 @@ export default function NavigatorApp() {
     } else if (following && route) {
       map.easeTo({
         center: [displayPos.lon, displayPos.lat],
-        zoom: 17,
+        zoom: 18,
         bearing: 0,
         pitch: 0,
         duration: 500,
@@ -455,7 +457,7 @@ export default function NavigatorApp() {
     if (destMarkerRef.current) { destMarkerRef.current.remove(); destMarkerRef.current = null; }
     const map = mapRef.current;
     if (map) {
-      map.easeTo({ pitch: 0, bearing: 0, zoom: 17, duration: 600 });
+      map.easeTo({ pitch: 0, bearing: 0, zoom: 18, duration: 600 });
     }
     routeGeomRef.current = null;
     snapPointRef.current = null;
@@ -496,7 +498,7 @@ export default function NavigatorApp() {
       const bounds = coords.reduce((b, c) => b.extend(c), new maplibregl.LngLatBounds(coords[0], coords[0]));
       map.fitBounds(bounds, {
         padding: { top: 120, bottom: 240, left: 40, right: 40 },
-        maxZoom: 17,
+        maxZoom: 18,
         duration: 800,
       });
       setFollowing(false);
@@ -525,7 +527,7 @@ export default function NavigatorApp() {
       }
       map.easeTo({
         center: [rawUserPos.lon, rawUserPos.lat],
-        zoom: 17,
+        zoom: 18.5,
         bearing: Number.isFinite(startBearing) ? startBearing : 0,
         pitch: 0,
         duration: 700,
@@ -603,7 +605,7 @@ export default function NavigatorApp() {
   const recenter = () => {
     if (filteredUserPos && mapRef.current) {
       const pos = snapPointRef.current || filteredUserPos;
-      mapRef.current.flyTo({ center: [pos.lon, pos.lat], zoom: 17, duration: 600 });
+      mapRef.current.flyTo({ center: [pos.lon, pos.lat], zoom: 18.5, duration: 600 });
       setFollowing(true);
     }
   };
