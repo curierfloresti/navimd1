@@ -163,8 +163,8 @@ export default function SearchPanel({ onSelectDestination }) {
                 setResults((current) => current
                   .filter((item) => {
                     const list = loaded.get(item.name + '|' + (item.city || item.parent_name));
-                        if (list === undefined) return true;
-    return list == null || list.length > 0;
+                    if (list === undefined) return (item.buildings?.length || 0) > 0;
+                    return list == null || list.length > 0;
                   })
                   .map((item) => {
                     const list = loaded.get(item.name + '|' + (item.city || item.parent_name));
