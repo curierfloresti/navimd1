@@ -344,7 +344,10 @@ def _vector_style() -> dict[str, Any]:
     return {
         "version": 8, "name": "Navigator MD",
         "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
-        "sources": {"openmaptiles": {"type": "vector", "url": "https://tiles.openfreemap.org/planet", "attribution": "© OpenFreeMap © OpenMapTiles © OpenStreetMap contributors"}},
+        "sources": {
+            "openmaptiles": {"type": "vector", "url": "https://tiles.openfreemap.org/planet", "attribution": "© OpenFreeMap © OpenMapTiles © OpenStreetMap contributors"},
+            "shortbread": {"type": "vector", "tiles": ["https://tiles.versatiles.org/tiles/osm/{z}/{x}/{y}"], "minzoom": 0, "maxzoom": 14},
+        },
         "layers": [
             {"id": "background", "type": "background", "paint": {"background-color": "#f7f3ea"}},
             {"id": "landuse", "type": "fill", "source": "openmaptiles", "source-layer": "landuse", "paint": {"fill-color": "#f2ede1", "fill-opacity": 0.8}},
@@ -354,7 +357,8 @@ def _vector_style() -> dict[str, Any]:
             {"id": "road-casing", "type": "line", "source": "openmaptiles", "source-layer": "transportation", "filter": ["match", ["get", "class"], ["motorway", "trunk", "primary", "secondary", "tertiary", "minor", "service"], True, False], "layout": {"line-cap": "round", "line-join": "round"}, "paint": {"line-color": "#ddd6c6", "line-width": ["interpolate", ["exponential", 1.3], ["zoom"], 13, 1, 15, 5, 17, 12, 19, 26]}},
             {"id": "road", "type": "line", "source": "openmaptiles", "source-layer": "transportation", "filter": ["match", ["get", "class"], ["motorway", "trunk", "primary", "secondary", "tertiary", "minor", "service"], True, False], "layout": {"line-cap": "round", "line-join": "round"}, "paint": {"line-color": "#ffffff", "line-width": ["interpolate", ["exponential", 1.3], ["zoom"], 13, 0.4, 15, 3.4, 17, 9, 19, 21]}},
             {"id": "path", "type": "line", "source": "openmaptiles", "source-layer": "transportation", "filter": ["match", ["get", "class"], ["path", "track"], True, False], "paint": {"line-color": "#d9d2c2", "line-width": ["interpolate", ["linear"], ["zoom"], 15, 0.6, 19, 2.5], "line-dasharray": [2, 1.5]}},
-            {"id": "building", "type": "fill", "source": "openmaptiles", "source-layer": "building", "minzoom": 14, "paint": {"fill-color": "#e9e2d2", "fill-outline-color": "#cfc6b0"}},
+            {"id": "building", "type": "fill", "source": "shortbread", "source-layer": "buildings", "minzoom": 14, "paint": {"fill-color": "#e9e2d2", "fill-outline-color": "#c9bfa8"}},
+            {"id": "building-outline", "type": "line", "source": "shortbread", "source-layer": "buildings", "minzoom": 15, "layout": {"line-join": "round"}, "paint": {"line-color": "#c9bfa8", "line-width": ["interpolate", ["linear"], ["zoom"], 15, 0.6, 19, 2.2]}},
             {"id": "housenumber", "type": "symbol", "source": "openmaptiles", "source-layer": "housenumber", "minzoom": 15, "layout": {"text-field": ["get", "housenumber"], "text-font": ["Noto Sans Bold"], "text-size": ["interpolate", ["linear"], ["zoom"], 15, 12, 16, 17, 17, 23, 18, 29, 19, 36], "text-allow-overlap": True, "text-ignore-placement": True}, "paint": {"text-color": "#1f1f1f", "text-halo-color": "#ffffff", "text-halo-width": 2}},
             {"id": "road-label", "type": "symbol", "source": "openmaptiles", "source-layer": "transportation_name", "minzoom": 14, "layout": {"symbol-placement": "line", "text-field": ["coalesce", ["get", "name:ro"], ["get", "name"]], "text-font": ["Noto Sans Bold"], "text-size": ["interpolate", ["linear"], ["zoom"], 14, 10, 16, 12, 18, 15, 19, 17], "text-rotation-alignment": "map", "symbol-spacing": 280}, "paint": {"text-color": "#7d766a", "text-halo-color": "#f7f3ea", "text-halo-width": 1.6}},
             {"id": "place-label", "type": "symbol", "source": "openmaptiles", "source-layer": "place", "minzoom": 10, "filter": ["match", ["get", "class"], ["city", "town", "village", "suburb", "neighbourhood", "quarter"], True, False], "layout": {"text-field": ["coalesce", ["get", "name:ro"], ["get", "name"]], "text-font": ["Noto Sans Bold"], "text-size": ["interpolate", ["linear"], ["zoom"], 10, 11, 14, 14, 17, 16], "text-max-width": 8}, "paint": {"text-color": "#5d574d", "text-halo-color": "#ffffff", "text-halo-width": 1.8}},

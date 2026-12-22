@@ -316,6 +316,13 @@ const FALLBACK_STYLE_URL = {
       url: 'https://tiles.openfreemap.org/planet',
       attribution: '© OpenFreeMap © OpenMapTiles © OpenStreetMap contributors',
     },
+    // Building shapes: OpenFreeMap has only a few buildings at its max zoom, VersaTiles has all of them.
+    shortbread: {
+      type: 'vector',
+      tiles: ['https://tiles.versatiles.org/tiles/osm/{z}/{x}/{y}'],
+      minzoom: 0,
+      maxzoom: 14,
+    },
   },
   layers: [
     { id: 'background', type: 'background', paint: { 'background-color': '#f7f3ea' } },
@@ -341,8 +348,13 @@ const FALLBACK_STYLE_URL = {
       paint: { 'line-color': '#d9d2c2', 'line-width': ['interpolate', ['linear'], ['zoom'], 15, 0.6, 19, 2.5], 'line-dasharray': [2, 1.5] },
     },
     {
-      id: 'building', type: 'fill', source: 'openmaptiles', 'source-layer': 'building', minzoom: 14,
-      paint: { 'fill-color': '#e9e2d2', 'fill-outline-color': '#cfc6b0' },
+      id: 'building', type: 'fill', source: 'shortbread', 'source-layer': 'buildings', minzoom: 14,
+      paint: { 'fill-color': '#e9e2d2', 'fill-outline-color': '#c9bfa8' },
+    },
+    {
+      id: 'building-outline', type: 'line', source: 'shortbread', 'source-layer': 'buildings', minzoom: 15,
+      layout: { 'line-join': 'round' },
+      paint: { 'line-color': '#c9bfa8', 'line-width': ['interpolate', ['linear'], ['zoom'], 15, 0.6, 19, 2.2] },
     },
     {
       id: 'housenumber', type: 'symbol', source: 'openmaptiles', 'source-layer': 'housenumber', minzoom: 15,
