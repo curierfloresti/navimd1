@@ -304,21 +304,80 @@ export async function geocodeBuilding(street, building, city = 'Florești') {
   }
 }
 
+// Vector map style (OpenFreeMap / OpenMapTiles): beige buildings with outlines,
+// bold house numbers and bold street names. Vector tiles stay sharp at every zoom.
 const FALLBACK_STYLE_URL = {
   version: 8,
+  name: 'Navigator MD',
+  glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
   sources: {
-    osm: {
-      type: 'raster',
-      tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
-      tileSize: 256,
-      // OpenStreetMap has no tiles above zoom 19; the map scales zoom 19 tiles for deeper zoom.
-      maxzoom: 19,
-      attribution: '© OpenStreetMap contributors',
+    openmaptiles: {
+      type: 'vector',
+      url: 'https://tiles.openfreemap.org/planet',
+      attribution: '© OpenFreeMap © OpenMapTiles © OpenStreetMap contributors',
     },
   },
   layers: [
-    // The source keeps 19 zoom levels; the layer must stay visible when zoomed deeper.
-    { id: 'osm-tiles', type: 'raster', source: 'osm', minzoom: 0, maxzoom: 24 },
+    { id: 'background', type: 'background', paint: { 'background-color': '#f7f3ea' } },
+    { id: 'landuse', type: 'fill', source: 'openmaptiles', 'source-layer': 'landuse', paint: { 'fill-color': '#f2ede1', 'fill-opacity': 0.8 } },
+    { id: 'landcover', type: 'fill', source: 'openmaptiles', 'source-layer': 'landcover', filter: ['match', ['get', 'class'], ['wood', 'grass', 'farmland'], true, false], paint: { 'fill-color': '#e4ecd6', 'fill-opacity': 0.7 } },
+    { id: 'park', type: 'fill', source: 'openmaptiles', 'source-layer': 'park', paint: { 'fill-color': '#dfe9cf', 'fill-opacity': 0.75 } },
+    { id: 'water', type: 'fill', source: 'openmaptiles', 'source-layer': 'water', paint: { 'fill-color': '#cfe3f3' } },
+    {
+      id: 'road-casing', type: 'line', source: 'openmaptiles', 'source-layer': 'transportation',
+      filter: ['match', ['get', 'class'], ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service'], true, false],
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': '#ddd6c6', 'line-width': ['interpolate', ['exponential', 1.3], ['zoom'], 13, 1, 15, 5, 17, 12, 19, 26] },
+    },
+    {
+      id: 'road', type: 'line', source: 'openmaptiles', 'source-layer': 'transportation',
+      filter: ['match', ['get', 'class'], ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service'], true, false],
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['exponential', 1.3], ['zoom'], 13, 0.4, 15, 3.4, 17, 9, 19, 21] },
+    },
+    {
+      id: 'path', type: 'line', source: 'openmaptiles', 'source-layer': 'transportation',
+      filter: ['match', ['get', 'class'], ['path', 'track'], true, false],
+      paint: { 'line-color': '#d9d2c2', 'line-width': ['interpolate', ['linear'], ['zoom'], 15, 0.6, 19, 2.5], 'line-dasharray': [2, 1.5] },
+    },
+    {
+      id: 'building', type: 'fill', source: 'openmaptiles', 'source-layer': 'building', minzoom: 14,
+      paint: { 'fill-color': '#e9e2d2', 'fill-outline-color': '#cfc6b0' },
+    },
+    {
+      id: 'housenumber', type: 'symbol', source: 'openmaptiles', 'source-layer': 'housenumber', minzoom: 15,
+      layout: {
+        'text-field': ['get', 'housenumber'],
+        'text-font': ['Noto Sans Bold'],
+        'text-size': ['interpolate', ['linear'], ['zoom'], 15, 12, 16, 17, 17, 23, 18, 29, 19, 36],
+        'text-allow-overlap': true,
+        'text-ignore-placement': true,
+      },
+      paint: { 'text-color': '#1f1f1f', 'text-halo-color': '#ffffff', 'text-halo-width': 2 },
+    },
+    {
+      id: 'road-label', type: 'symbol', source: 'openmaptiles', 'source-layer': 'transportation_name', minzoom: 14,
+      layout: {
+        'symbol-placement': 'line',
+        'text-field': ['coalesce', ['get', 'name:ro'], ['get', 'name']],
+        'text-font': ['Noto Sans Bold'],
+        'text-size': ['interpolate', ['linear'], ['zoom'], 14, 10, 16, 12, 18, 15, 19, 17],
+        'text-rotation-alignment': 'map',
+        'symbol-spacing': 280,
+      },
+      paint: { 'text-color': '#7d766a', 'text-halo-color': '#f7f3ea', 'text-halo-width': 1.6 },
+    },
+    {
+      id: 'place-label', type: 'symbol', source: 'openmaptiles', 'source-layer': 'place', minzoom: 10,
+      filter: ['match', ['get', 'class'], ['city', 'town', 'village', 'suburb', 'neighbourhood', 'quarter'], true, false],
+      layout: {
+        'text-field': ['coalesce', ['get', 'name:ro'], ['get', 'name']],
+        'text-font': ['Noto Sans Bold'],
+        'text-size': ['interpolate', ['linear'], ['zoom'], 10, 11, 14, 14, 17, 16],
+        'text-max-width': 8,
+      },
+      paint: { 'text-color': '#5d574d', 'text-halo-color': '#ffffff', 'text-halo-width': 1.8 },
+    },
   ],
 };
 

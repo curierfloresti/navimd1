@@ -277,18 +277,18 @@ export default function NavigatorApp() {
           const layerId = layer.id;
           map.setLayoutProperty(layerId, 'text-size', [
             'interpolate', ['linear'], ['zoom'],
-            14, 12,
-            16, 28,
-            17, 42,
-            18, 54,
-            19, 66,
+            15, 13,
+            16, 18,
+            17, 24,
+            18, 30,
+            19, 36,
           ]);
-          map.setLayoutProperty(layerId, 'text-font', ['Metropolis Bold']);
+          map.setLayoutProperty(layerId, 'text-font', ['Noto Sans Bold']);
           map.setLayoutProperty(layerId, 'text-allow-overlap', true);
           map.setLayoutProperty(layerId, 'text-ignore-placement', true);
-          map.setPaintProperty(layerId, 'text-halo-width', 3.5);
+          map.setPaintProperty(layerId, 'text-halo-width', 2.5);
           map.setPaintProperty(layerId, 'text-halo-color', '#ffffff');
-          map.setPaintProperty(layerId, 'text-color', '#000000');
+          map.setPaintProperty(layerId, 'text-color', '#1f1f1f');
         });
       } catch (e) {
         console.warn('Stilizare case eșuată:', e);
