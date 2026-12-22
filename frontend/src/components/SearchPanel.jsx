@@ -111,6 +111,15 @@ export default function SearchPanel({ onSelectDestination }) {
     setSelectedCities((prev) => (prev.includes(city) ? prev.filter((c) => c !== city) : [...prev, city]));
   };
 
+  const allSelected = MOLDOVA_CITIES.every((city) => selectedCities.includes(city));
+  const toggleAll = () => {
+    if (allSelected) {
+      setSelectedCities(['Florești']);
+    } else {
+      setSelectedCities([...MOLDOVA_CITIES]);
+    }
+  };
+
   const handleInputFocus = () => {
     setOpen(true);
   };
@@ -295,10 +304,13 @@ export default function SearchPanel({ onSelectDestination }) {
         </div>}
       </div>}
       {adminOpen && (
-        <div className="absolute inset-0 z-50 flex items-center justify-center px-4" style={{ background: 'rgba(0,0,0,0.35)' }} onClick={() => setAdminOpen(false)}>
+        <div className="absolute inset-0 z-50 flex items-end justify-center px-4 pb-6" style={{ background: 'rgba(0,0,0,0.35)' }} onClick={() => setAdminOpen(false)}>
           <div className="w-full max-w-md rounded-2xl p-5 shadow-2xl max-h-[70vh] overflow-auto" style={{ background: '#ffffff', color: '#111827' }} onClick={(e) => e.stopPropagation()}>
-            <div className="text-base font-bold mb-1">Selectează orașele pentru căutare</div>
-            <div className="text-sm mb-3" style={{ color: '#4b5563' }}>Bifează orașele în care să se caute strada. Florești este întotdeauna primul.</div>
+            <div className="flex items-center justify-between mb-1">
+              <div className="text-base font-bold">Selectează localitățile pentru căutare</div>
+              <button onClick={() => setAdminOpen(false)} className="text-gray-500" aria-label="Închide">✕</button>
+            </div>
+            <div className="text-sm mb-3" style={{ color: '#4b5563' }}>Bifează localitățile în care să se caute strada. Florești este întotdeauna primul.</div>
             <div className="space-y-1">
               {MOLDOVA_CITIES.map((city) => (
                 <label key={city} className="flex items-center gap-2 py-1 cursor-pointer">
@@ -308,6 +320,7 @@ export default function SearchPanel({ onSelectDestination }) {
               ))}
             </div>
             <div className="mt-4 flex gap-2">
+              <button onClick={toggleAll} className="flex-1 py-2 rounded-xl font-semibold" style={{ background: '#dbeafe', color: '#1e3a8a' }}>{allSelected ? 'Scoate toate bifele' : 'Bifează toate'}</button>
               <button onClick={() => setAdminOpen(false)} className="flex-1 py-2 rounded-xl font-semibold" style={{ background: '#e5e7eb', color: '#111827' }}>Închide</button>
             </div>
           </div>
