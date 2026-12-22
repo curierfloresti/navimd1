@@ -82,7 +82,8 @@ function loadAllHouses() {
       const map = new Map();
       for (const element of data.elements || []) {
         const tags = element.tags || {};
-        const street = normalizeStreet(tags['addr:street']);
+        // Keep the street type in the key: Bulevardul Victoriei and Strada Victoriei are different streets.
+        const street = normalizeText(tags['addr:street']);
         const number = String(tags['addr:housenumber'] || '').trim();
         if (!street || !number) continue;
         const lat = element.lat ?? element.center?.lat;
@@ -96,9 +97,20 @@ function loadAllHouses() {
   return housesPromise;
 }
 
+function housesForStreet(map, street) {
+  const full = normalizeText(street);
+  if (map.has(full)) return map.get(full);
+  const stripped = normalizeStreet(street);
+  const houses = [];
+  for (const [key, list] of map) {
+    if (normalizeStreet(key) === stripped) houses.push(...list);
+  }
+  return houses;
+}
+
 async function localStreetBuildings(street) {
   const map = await loadAllHouses();
-  const houses = map.get(normalizeStreet(street)) || [];
+  const houses = housesForStreet(map, street);
   const numbers = [...new Set(houses.map((house) => house.number))];
   return numbers.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
 }
@@ -110,7 +122,7 @@ async function localGeocode(street, building) {
   const wantedHouse = normalizeText(building);
   try {
     const map = await loadAllHouses();
-    const exact = (map.get(wantedStreet) || []).find((house) => normalizeText(house.number) === wantedHouse);
+    const exact = housesForStreet(map, street).find((house) => normalizeText(house.number) === wantedHouse);
     if (exact && inFloresti(exact.lat, exact.lon)) return { lat: Number(exact.lat), lon: Number(exact.lon) };
   } catch (error) {
     // Fall through to Photon.
