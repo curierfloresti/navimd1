@@ -700,25 +700,6 @@ export default function NavigatorApp() {
         </div>
       )}
 
-      <div className="absolute left-4 right-4 z-10 pointer-events-none" style={{ bottom: 'calc(1rem + env(safe-area-inset-bottom, 0px))' }}>
-        <div className={`pointer-events-auto mx-auto w-full max-w-[1050px] rounded-2xl px-6 py-3 shadow-lg border backdrop-blur-sm flex items-center ${isNight ? 'bg-black/55 text-white border-white/10' : 'bg-white/30 text-black border-white/30'}`}>
-          <div className="flex items-center gap-2">
-            <div className={`rounded-lg h-10 w-10 flex items-center justify-center text-xl ${isNight ? 'bg-white/06' : 'bg-white/70'}`}>
-              {weather ? weatherCodeToIcon(weather.daily.weathercode?.[0]) : '⏳'}
-            </div>
-            {weather && (
-              <div className="text-sm font-semibold">{Math.round(weather.daily.temperature_2m_max[0])}°</div>
-            )}
-            <div className="text-sm opacity-80 ml-2">Azi</div>
-          </div>
-
-          <div className="flex-1" />
-
-          <div className="ml-auto text-right">
-            <div className="text-6xl font-extrabold tracking-tight">{formattedTime}</div>
-          </div>
-        </div>
-      </div>
 
       <div className="absolute right-3 z-30 flex flex-col gap-2" style={{ bottom: 'calc(12rem + env(safe-area-inset-bottom, 0px))' }}>
         <button
