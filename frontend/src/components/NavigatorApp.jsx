@@ -553,8 +553,8 @@ export default function NavigatorApp() {
       const coords = r.geometry.coordinates;
       const bounds = coords.reduce((b, c) => b.extend(c), new maplibregl.LngLatBounds(coords[0], coords[0]));
       map.fitBounds(bounds, {
-        padding: { top: 120, bottom: 240, left: 40, right: 40 },
-        maxZoom: 18,
+        padding: { top: 80, bottom: 160, left: 40, right: 40 },
+        maxZoom: 19.5,
         duration: 800,
       });
       setFollowing(false);
