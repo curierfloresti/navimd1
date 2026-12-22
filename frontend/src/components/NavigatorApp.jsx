@@ -179,11 +179,18 @@ export default function NavigatorApp() {
   const watchIdRef = useRef(null);
   const routeGeomRef = useRef(null);
   const wakeLockManagerRef = useRef(new WakeLockManager());
-  const kalmanFilterRef = useRef(new KalmanFilter2D(2.0, 0.6));
+  const kalmanFilterRef = useRef(new KalmanFilter2D(1.5, 1.5));
   const snapPointRef = useRef(null);
   const lastUpdateTimeRef = useRef(0);
   const firstPositionRef = useRef(true);
   const hasPositionRef = useRef(false);
+  const animFrameRef = useRef(null);
+  const animFromRef = useRef(null);
+  const animToRef = useRef(null);
+  const animStartRef = useRef(0);
+  const animDurationRef = useRef(900);
+  const displayPosRef = useRef(null);
+  const followingRef = useRef(false);
 
   const [mapReady, setMapReady] = useState(false);
   const [mapInstance, setMapInstance] = useState(null);
@@ -197,6 +204,7 @@ export default function NavigatorApp() {
   const [profile] = useState('driving');
   const [error, setError] = useState(null);
   const [following, setFollowing] = useState(true);
+  useEffect(() => { followingRef.current = following; }, [following]);
   const [navStarted, setNavStarted] = useState(false);
   const [rerouting, setRerouting] = useState(false);
   const lastReroutedAtRef = useRef(0);
@@ -374,6 +382,55 @@ export default function NavigatorApp() {
     }
   }, [mapReady]);
 
+  const startSmoothAnimation = useCallback((targetLat, targetLon, mode) => {
+    const map = mapRef.current;
+    if (!mapReady || !map) {
+      updateUserMarker(targetLat, targetLon);
+      displayPosRef.current = { lat: targetLat, lon: targetLon };
+      return;
+    }
+    if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
+    const from = displayPosRef.current || { lat: targetLat, lon: targetLon };
+    animFromRef.current = from;
+    animToRef.current = { lat: targetLat, lon: targetLon };
+    animStartRef.current = performance.now();
+    const dist = haversine(from.lat, from.lon, targetLat, targetLon);
+    animDurationRef.current = Math.max(300, Math.min(1000, 300 + dist * 25));
+    const navStartedMode = !!(mode && mode.navStarted);
+    const bearingMode = (mode && mode.bearing) ?? 0;
+    const hasRouteMode = !!(mode && mode.hasRoute);
+    const followingMode = followingRef.current;
+
+    const tick = (now) => {
+      const t = Math.min(1, (now - animStartRef.current) / animDurationRef.current);
+      const eased = 1 - Math.pow(1 - t, 3);
+      const lat = animFromRef.current.lat + (animToRef.current.lat - animFromRef.current.lat) * eased;
+      const lon = animFromRef.current.lon + (animToRef.current.lon - animFromRef.current.lon) * eased;
+      displayPosRef.current = { lat, lon };
+      if (userMarkerRef.current) userMarkerRef.current.setLngLat([lon, lat]);
+      else updateUserMarker(lat, lon);
+      if (followingMode) {
+        const zoom = navStartedMode ? 18.5 : 18;
+        const bearing = navStartedMode ? (isNaN(bearingMode) ? 0 : bearingMode) : 0;
+        const opts = {
+          center: [lon, lat],
+          zoom,
+          bearing,
+          pitch: 0,
+        };
+        if (navStartedMode) opts.padding = { top: 280, bottom: 150, left: 0, right: 0 };
+        map.jumpTo(opts);
+      }
+      if (t < 1) {
+        animFrameRef.current = requestAnimationFrame(tick);
+      } else {
+        animFrameRef.current = null;
+        displayPosRef.current = { lat: targetLat, lon: targetLon };
+      }
+    };
+    animFrameRef.current = requestAnimationFrame(tick);
+  }, [mapReady, updateUserMarker]);
+
   useEffect(() => {
     if (!('geolocation' in navigator)) return;
 
@@ -398,24 +455,28 @@ export default function NavigatorApp() {
           duration: 400,
         });
         setFollowing(true);
+        displayPosRef.current = { lat: filtered.lat, lon: filtered.lon };
+        updateUserMarker(filtered.lat, filtered.lon);
+        return;
       }
 
+      const bearing = compass ?? filtered.heading ?? 0;
       if (navStarted && routeGeomRef.current && filtered) {
         const coords = routeGeomRef.current;
         if (coords.length >= 2) {
           const { point, distance } = findClosestPointOnRoute(filtered.lat, filtered.lon, coords);
           if (distance < 30) {
             snapPointRef.current = { lat: point[1], lon: point[0], distance };
-            updateUserMarker(point[1], point[0]);
+            startSmoothAnimation(point[1], point[0], { navStarted: true, bearing, hasRoute: true });
           } else {
             snapPointRef.current = null;
-            updateUserMarker(filtered.lat, filtered.lon);
+            startSmoothAnimation(filtered.lat, filtered.lon, { navStarted: true, bearing, hasRoute: true });
           }
         } else {
-          updateUserMarker(filtered.lat, filtered.lon);
+          startSmoothAnimation(filtered.lat, filtered.lon, { navStarted: true, bearing, hasRoute: true });
         }
-      } else if (filtered) {
-        updateUserMarker(filtered.lat, filtered.lon);
+      } else {
+        startSmoothAnimation(filtered.lat, filtered.lon, { navStarted: false, bearing: 0, hasRoute: !!route });
       }
     };
 
@@ -437,8 +498,9 @@ export default function NavigatorApp() {
 
     return () => {
       if (watchIdRef.current) navigator.geolocation.clearWatch(watchIdRef.current);
+      if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
     };
-  }, [navStarted, updateUserMarker]);
+  }, [navStarted, updateUserMarker, startSmoothAnimation]);
 
   useEffect(() => {
     const wl = wakeLockManagerRef.current;
@@ -456,42 +518,7 @@ export default function NavigatorApp() {
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
   }, [navStarted]);
 
-  useEffect(() => {
-    if (!mapReady || !filteredUserPos) return;
-    const map = mapRef.current;
-    if (!map) return;
-
-    const displayPos = snapPointRef.current || filteredUserPos;
-    if (!displayPos) return;
-
-    if (following && navStarted && route) {
-      const bearing = compass ?? filteredUserPos.heading ?? 0;
-      map.easeTo({
-        center: [displayPos.lon, displayPos.lat],
-        zoom: 18.5,
-        bearing: isNaN(bearing) ? 0 : bearing,
-        pitch: 0,
-        duration: 120,
-        padding: { top: 280, bottom: 150, left: 0, right: 0 },
-      });
-    } else if (following && route) {
-      map.easeTo({
-        center: [displayPos.lon, displayPos.lat],
-        zoom: 18,
-        bearing: 0,
-        pitch: 0,
-        duration: 150,
-      });
-    } else if (following && filteredUserPos) {
-      map.easeTo({
-        center: [displayPos.lon, displayPos.lat],
-        zoom: 18,
-        bearing: 0,
-        pitch: 0,
-        duration: 150,
-      });
-    }
-  }, [filteredUserPos, mapReady, following, route, navStarted, compass]);
+  // Camera movement is handled by the smooth animation loop.
 
   useEffect(() => {
     if (!filteredUserPos || !routeGeomRef.current || !navStarted) return;
@@ -510,6 +537,7 @@ export default function NavigatorApp() {
   }, []);
 
   const resetAll = useCallback(() => {
+    if (animFrameRef.current) { cancelAnimationFrame(animFrameRef.current); animFrameRef.current = null; }
     if (destMarkerRef.current) { destMarkerRef.current.remove(); destMarkerRef.current = null; }
     const map = mapRef.current;
     if (map) {
