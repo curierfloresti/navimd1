@@ -12,9 +12,11 @@ export const api = axios.create({ baseURL: API, timeout: 45000 });
 const FLORESTI_CENTER = { lat: 47.89286, lon: 28.29854 };
 const MAX_DISTANCE_METERS = 4000;
 const OVERPASS_URLS = [
+  'https://overpass.kumi.systems/api/interpreter',
   'https://overpass-api.de/api/interpreter',
   'https://overpass.openstreetmap.fr/api/interpreter',
 ];
+const HOUSES_STATIC_URL = '/houses.json';
 const PHOTON_URL = 'https://photon.komoot.io/api/';
 const OSRM_URL = 'https://router.project-osrm.org';
 
@@ -94,14 +96,21 @@ function localSearchStreets(q) {
 
 let housesPromise = null;
 
-const HOUSES_CACHE_KEY = 'floresti-houses-v2';
+const HOUSES_CACHE_KEY = 'floresti-houses-v3';
 const HOUSES_CACHE_TTL = 7 * 24 * 60 * 60 * 1000;
+
+function fetchWithTimeout(url, options, timeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  return fetch(url, { ...options, signal: controller.signal }).finally(() => clearTimeout(timer));
+}
 
 function loadAllHouses() {
   if (housesPromise) {
     return housesPromise;
   }
   housesPromise = (async () => {
+    // 1. Fresh local cache.
     try {
       const cached = localStorage.getItem(HOUSES_CACHE_KEY);
       if (cached) {
@@ -113,16 +122,35 @@ function loadAllHouses() {
     } catch (e) {
       // Ignore cache errors and fetch again.
     }
-    const query = '[out:json][timeout:30];(node(around:2500,47.89286,28.29854)["addr:housenumber"]["addr:street"];way(around:2500,47.89286,28.29854)["addr:housenumber"]["addr:street"];);out tags center;';
+
+    // 2. Bundled static dataset (fast and reliable, no external dependency).
+    try {
+      const response = await fetchWithTimeout(HOUSES_STATIC_URL, { cache: 'no-cache' }, 15000);
+      if (response.ok) {
+        const data = await response.json();
+        if (data && typeof data === 'object') {
+          const map = new Map(Object.entries(data));
+          try {
+            localStorage.setItem(HOUSES_CACHE_KEY, JSON.stringify({ time: Date.now(), data: Object.fromEntries(map) }));
+          } catch (e) { /* ignore */ }
+          return map;
+        }
+      }
+    } catch (error) {
+      // Fall through to Overpass.
+    }
+
+    // 3. Overpass (fallback, with timeout per endpoint).
+    const query = '[out:json][timeout:25];(node(around:2500,47.89286,28.29854)["addr:housenumber"]["addr:street"];way(around:2500,47.89286,28.29854)["addr:housenumber"]["addr:street"];);out tags center;';
     let data = null;
     let lastError = null;
     for (const url of OVERPASS_URLS) {
       try {
-        const response = await fetch(url, {
+        const response = await fetchWithTimeout(url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
           body: `data=${encodeURIComponent(query)}`,
-        });
+        }, 20000);
         if (!response.ok) throw new Error(`Overpass error ${response.status}`);
         data = await response.json();
         break;
@@ -132,27 +160,23 @@ function loadAllHouses() {
     }
     if (!data) throw (lastError || new Error('Overpass unavailable'));
     const map = new Map();
-      for (const element of data.elements || []) {
-        const tags = element.tags || {};
-        // Keep the street type in the key: Bulevardul Victoriei and Strada Victoriei are different streets.
-        const street = normalizeText(tags['addr:street']);
-        const number = String(tags['addr:housenumber'] || '').trim();
-        if (!street || !number) continue;
-        // Skip houses of other localities that share a street name (e.g. Vărvăreuca has its own Strada Miron Costin).
-        const town = normalizeText(tags['addr:city'] || '');
-        if (town && !town.includes('floresti')) continue;
-        const lat = element.lat ?? element.center?.lat;
-        const lon = element.lon ?? element.center?.lon;
-        if (!map.has(street)) map.set(street, []);
-        map.get(street).push({ number, lat, lon });
-      }
-      try {
-        localStorage.setItem(HOUSES_CACHE_KEY, JSON.stringify({ time: Date.now(), data: Object.fromEntries(map) }));
-      } catch (e) {
-        // Ignore storage errors.
-      }
-      return map;
-    })().catch((error) => { housesPromise = null; throw error; });
+    for (const element of data.elements || []) {
+      const tags = element.tags || {};
+      const street = normalizeText(tags['addr:street']);
+      const number = String(tags['addr:housenumber'] || '').trim();
+      if (!street || !number) continue;
+      const town = normalizeText(tags['addr:city'] || '');
+      if (town && !town.includes('floresti')) continue;
+      const lat = element.lat ?? element.center?.lat;
+      const lon = element.lon ?? element.center?.lon;
+      if (!map.has(street)) map.set(street, []);
+      map.get(street).push({ number, lat, lon });
+    }
+    try {
+      localStorage.setItem(HOUSES_CACHE_KEY, JSON.stringify({ time: Date.now(), data: Object.fromEntries(map) }));
+    } catch (e) { /* ignore */ }
+    return map;
+  })().catch((error) => { housesPromise = null; throw error; });
   return housesPromise;
 }
 
