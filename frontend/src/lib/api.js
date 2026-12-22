@@ -315,7 +315,8 @@ const FALLBACK_STYLE_URL = {
     },
   },
   layers: [
-    { id: 'osm-tiles', type: 'raster', source: 'osm', minzoom: 0, maxzoom: 19 },
+    // The source keeps 19 zoom levels; the layer must stay visible when zoomed deeper.
+    { id: 'osm-tiles', type: 'raster', source: 'osm', minzoom: 0, maxzoom: 24 },
   ],
 };
 

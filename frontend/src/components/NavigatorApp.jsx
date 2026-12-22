@@ -261,6 +261,10 @@ export default function NavigatorApp() {
       setMapInstance(map);
       try {
         const layers = map.getStyle().layers;
+        // Keep every layer visible at deep zoom; a layer maxzoom would blank the map.
+        layers.forEach((l) => {
+          if (l.maxzoom != null && l.maxzoom < 24) map.setLayerZoomRange(l.id, l.minzoom ?? 0, 24);
+        });
         const houseLayers = layers.filter((l) =>
           l.id.includes('house') ||
           l.id.includes('building-number') ||
