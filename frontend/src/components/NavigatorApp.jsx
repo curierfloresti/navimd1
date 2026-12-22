@@ -201,6 +201,7 @@ export default function NavigatorApp() {
   const [rerouting, setRerouting] = useState(false);
   const lastReroutedAtRef = useRef(0);
   const offRouteSinceRef = useRef(null);
+  const navSessionRef = useRef(0);
   const arrivedRef = useRef(false);
   const arrivedTimerRef = useRef(null);
 
@@ -461,6 +462,9 @@ export default function NavigatorApp() {
     setRoute(null); setRouteCoords(null); setDestination(null);
     setCurrentStep(0); setNavStarted(false);
     offRouteSinceRef.current = null;
+    lastReroutedAtRef.current = 0;
+    navSessionRef.current += 1;
+    setRerouting(false);
     if (arrivedTimerRef.current) { clearTimeout(arrivedTimerRef.current); arrivedTimerRef.current = null; }
     arrivedRef.current = false;
     setArrived(false);
@@ -541,7 +545,7 @@ export default function NavigatorApp() {
       const loc = steps[i].location;
       if (!loc) continue;
       const d = haversine(pos.lat, pos.lon, loc[1], loc[0]);
-      if (d < 25 && i + 1 < steps.length) nextIdx = i + 1;
+      if (d < 25) nextIdx = Math.min(i + 1, steps.length - 1);
     }
     if (nextIdx !== currentStep) setCurrentStep(nextIdx);
 
@@ -557,8 +561,11 @@ export default function NavigatorApp() {
         lastReroutedAtRef.current = now;
         offRouteSinceRef.current = null;
         setRerouting(true);
+        const session = navSessionRef.current;
         getRoute(pos.lat, pos.lon, destination.lat, destination.lon, profile)
           .then((r) => {
+            // A route that finishes after the user closed navigation must not reopen it.
+            if (navSessionRef.current !== session) return;
             setRoute(r);
             setCurrentStep(0);
             drawRoute(r.geometry);
@@ -568,7 +575,7 @@ export default function NavigatorApp() {
             }
           })
           .catch(() => {})
-          .finally(() => setRerouting(false));
+          .finally(() => { if (navSessionRef.current === session) setRerouting(false); });
       }
     } else {
       offRouteSinceRef.current = null;
@@ -576,8 +583,13 @@ export default function NavigatorApp() {
 
     if (destination && !arrivedRef.current) {
       const dArr = haversine(pos.lat, pos.lon, destination.lat, destination.lon);
-      if (dArr < 20) {
+      // The road point of the destination can be tens of meters from the house pin,
+      // so the end of the route also counts as arrival.
+      const end = coords[coords.length - 1];
+      const dEnd = end ? haversine(pos.lat, pos.lon, end[1], end[0]) : Infinity;
+      if (dArr < 20 || dEnd < 20) {
         arrivedRef.current = true;
+        if (steps.length) setCurrentStep(steps.length - 1);
         setArrived(true);
         arrivedTimerRef.current = setTimeout(() => {
           arrivedTimerRef.current = null;
