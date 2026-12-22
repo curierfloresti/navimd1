@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Building2, ChevronRight, MapPin, Search, X } from 'lucide-react';
 import { deleteSearch, geocodeBuilding, getSearchHistory, getStreetBuildings, saveSearch, searchStreets } from '../lib/api';
-import { addAddressToCache, getCache, removeFromCache } from '../lib/searchCache';
+import { addAddressToCache } from '../lib/searchCache';
 import { getCachedGeocode, setGeocodeCache } from '../lib/geocodeCache';
 
 const PRIORITY_CITY = 'Florești';
@@ -86,8 +86,6 @@ export default function SearchPanel({ onSelectDestination }) {
   const [buildingsLoading, setBuildingsLoading] = useState(false);
   const [error, setError] = useState(null);
   const [searchHistory, setSearchHistory] = useState([]);
-  const [cachedAddresses, setCachedAddresses] = useState([]);
-  const [showCacheOnFocus, setShowCacheOnFocus] = useState(false);
   const debounceRef = useRef(null);
   const abortRef = useRef(null);
   const inputRef = useRef(null);
@@ -97,24 +95,12 @@ export default function SearchPanel({ onSelectDestination }) {
 
   const handleInputFocus = () => {
     setOpen(true);
-    if (!q.trim()) {
-      setCachedAddresses(getCache());
-      setShowCacheOnFocus(true);
-    }
   };
 
   const handleInputChange = (event) => {
-    const value = event.target.value;
-    setQ(value);
+    setQ(event.target.value);
     setOpen(true);
     setError(null);
-    if (value.trim()) {
-      setShowCacheOnFocus(false);
-      setCachedAddresses([]);
-    } else {
-      setCachedAddresses(getCache());
-      setShowCacheOnFocus(true);
-    }
   };
 
   useEffect(() => {
@@ -172,8 +158,6 @@ export default function SearchPanel({ onSelectDestination }) {
   const handleStreetClick = async (street) => {
     const picked = street.name === 'str. 9 Mai' ? { ...street, name: 'Strada 9 Mai' } : street;
     setSelectedStreet(picked);
-    setCachedAddresses([]);
-    setShowCacheOnFocus(false);
     setError(null);
     // Fallback street results (e.g. from Photon) come without house numbers.
     if (!picked.buildings?.length) {
@@ -203,25 +187,6 @@ export default function SearchPanel({ onSelectDestination }) {
     const coordinates = extractCoordinates(result);
     if (!isFlorestiResult(result, coordinates)) return null;
     return { lat: coordinates.lat, lon: coordinates.lon };
-  };
-
-  const selectCachedAddress = async (item) => {
-    setError(null);
-    try {
-      const coordinates = await resolveAddress(item.street, item.building, item);
-      if (!coordinates) {
-        setError('Geocodarea nu a returnat o poziție validă în Florești pentru această adresă.');
-        return;
-      }
-      addAddressToCache(item.street, item.building, PRIORITY_CITY, coordinates.lat, coordinates.lon);
-      onSelectDestination({ ...coordinates, label: `${item.street}, ${item.building}, ${PRIORITY_CITY}`, street: item.street, building: item.building, city: PRIORITY_CITY }, false);
-      resetAfterSelect();
-    } catch (e) {
-      console.warn('Geocoding error for cached address:', e);
-      setError(e?.response?.status === 404
-        ? 'Adresa nu a fost găsită în serviciul de geocodare.'
-        : 'Serviciul de geocodare nu a răspuns. Încearcă din nou.');
-    }
   };
 
   const handleBuildingClick = async (building) => {
@@ -257,18 +222,12 @@ export default function SearchPanel({ onSelectDestination }) {
 
   const resetAfterSelect = () => {
     setQ(''); setSelectedStreet(null); setResults([]); setError(null); setBuildingsLoading(false);
-    setCachedAddresses([]); setShowCacheOnFocus(false);
   };
   const reset = () => {
     abortRef.current?.abort();
     setQ(''); setSelectedStreet(null); setResults([]); setError(null); setBuildingsLoading(false);
-    setCachedAddresses([]); setShowCacheOnFocus(false);
   };
   const handleDeleteHistoryItem = async (id) => { await deleteSearch(id); loadHistory(); };
-  const handleDeleteCacheItem = (address) => {
-    removeFromCache(address);
-    setCachedAddresses((items) => items.filter((item) => item.address !== address));
-  };
 
   return (
     <div className="absolute left-3 right-3 z-30" style={{ top: 'calc(0.75rem + env(safe-area-inset-top, 0px))' }}>
@@ -279,13 +238,6 @@ export default function SearchPanel({ onSelectDestination }) {
       </div>
       {(open || selectedStreet) && <div className="mt-2 bg-white/30 backdrop-blur-sm border border-white/40 rounded-xl max-h-[60vh] overflow-auto">
         {!selectedStreet && <>
-          {showCacheOnFocus && cachedAddresses.length > 0 && !q.trim() && <div>
-            <div className="px-3 py-2 text-[12px] font-semibold text-black/70 border-b border-white/30">📍 Adrese recente</div>
-            {cachedAddresses.map((item, index) => <div key={`cache-${index}`} className="flex items-center justify-between px-3 py-2 border-b border-white/30">
-              <button onClick={() => selectCachedAddress(item)} className="flex-1 text-left"><div className="font-medium text-black">{item.address}</div><div className="text-[10px] text-black/50">{item.validated ? '✓' : ''}</div></button>
-              <button onClick={() => handleDeleteCacheItem(item.address)} className="text-black/40"><X size={14} /></button>
-            </div>)}
-          </div>}
           {q.trim().length >= 2 && <>
             {loading && <div className="px-4 py-3 text-black/70">Caut...</div>}
             {error && <div className="px-4 py-3 text-red-700">{error}</div>}
