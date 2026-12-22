@@ -24,9 +24,12 @@ function normalizeText(value) {
 }
 
 function normalizeStreet(value) {
-  const text = normalizeText(value);
+  let text = normalizeText(value);
   for (const prefix of ['strada', 'stradela', 'street', 'bulevardul', 'bd', 'bulevard', 'ulita', 'ul']) {
-    if (text.startsWith(prefix)) return text.slice(prefix.length);
+    if (text.startsWith(prefix) && text.length > prefix.length) { text = text.slice(prefix.length); break; }
+  }
+  for (const suffix of ['street', 'strada', 'stradela', 'bulevard', 'bulevardul']) {
+    if (text.endsWith(suffix) && text.length > suffix.length) { text = text.slice(0, -suffix.length); break; }
   }
   return text;
 }
