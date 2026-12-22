@@ -310,7 +310,6 @@ const FALLBACK_STYLE_URL = {
   version: 8,
   name: 'Navigator MD',
   glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
-  sprite: 'https://tiles.openfreemap.org/sprites/ofm_f384/ofm',
   sources: {
     openmaptiles: {
       type: 'vector',
@@ -400,46 +399,6 @@ const FALLBACK_STYLE_URL = {
         'text-max-width': 8,
       },
       paint: { 'text-color': '#5d574d', 'text-halo-color': '#ffffff', 'text-halo-width': 1.8 },
-    },
-    // Shops, pharmacies, bars, cafes and other commercial places.
-    {
-      id: 'poi-commerce', type: 'symbol', source: 'openmaptiles', 'source-layer': 'poi', minzoom: 16,
-      filter: ['all',
-        ['match', ['geometry-type'], ['Point', 'MultiPoint'], true, false],
-        ['match', ['get', 'class'], ['shop', 'grocery', 'pharmacy', 'restaurant', 'fast_food', 'cafe', 'bar', 'beer', 'pub', 'bakery', 'butcher', 'bank', 'fuel', 'hairdresser', 'lodging', 'cinema', 'theatre', 'nightclub', 'ice_cream', 'alcohol_shop', 'clothing_store', 'bicycle', 'kiosk'], true, false],
-      ],
-      layout: {
-        'icon-image': ['coalesce', ['image', ['get', 'subclass']], ['image', ['get', 'class']]],
-        'icon-size': ['interpolate', ['linear'], ['zoom'], 16, 0.5, 18, 0.7, 19, 0.85],
-        'text-field': ['coalesce', ['get', 'name:ro'], ['get', 'name']],
-        'text-font': ['Noto Sans Regular'],
-        'text-size': ['interpolate', ['linear'], ['zoom'], 16, 10, 18, 11.5, 19, 12.5],
-        'text-anchor': 'top',
-        'text-offset': [0, 0.8],
-        'text-max-width': 8,
-        'text-optional': true,
-      },
-      paint: { 'text-color': '#4b5563', 'text-halo-color': '#ffffff', 'text-halo-width': 1.4 },
-    },
-    // Other places (schools, clinics, churches, monuments...) at closer zoom.
-    {
-      id: 'poi-other', type: 'symbol', source: 'openmaptiles', 'source-layer': 'poi', minzoom: 17.2,
-      filter: ['all',
-        ['match', ['geometry-type'], ['Point', 'MultiPoint'], true, false],
-        ['!', ['match', ['get', 'class'], ['shop', 'grocery', 'pharmacy', 'restaurant', 'fast_food', 'cafe', 'bar', 'beer', 'pub', 'bakery', 'butcher', 'bank', 'fuel', 'hairdresser', 'lodging', 'cinema', 'theatre', 'nightclub', 'ice_cream', 'alcohol_shop', 'clothing_store', 'bicycle', 'kiosk', 'parking', 'gate', 'bicycle_parking', 'bench', 'waste_basket', 'entrance', 'barrier'], true, false]],
-      ],
-      layout: {
-        'icon-image': ['coalesce', ['image', ['get', 'subclass']], ['image', ['get', 'class']]],
-        'icon-size': ['interpolate', ['linear'], ['zoom'], 17.2, 0.5, 19, 0.8],
-        'text-field': ['coalesce', ['get', 'name:ro'], ['get', 'name']],
-        'text-font': ['Noto Sans Regular'],
-        'text-size': ['interpolate', ['linear'], ['zoom'], 17.2, 10, 19, 12],
-        'text-anchor': 'top',
-        'text-offset': [0, 0.8],
-        'text-max-width': 8,
-        'text-optional': true,
-      },
-      paint: { 'text-color': '#4b5563', 'text-halo-color': '#ffffff', 'text-halo-width': 1.4 },
     },
   ],
 };
