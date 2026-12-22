@@ -4,7 +4,7 @@
  */
 import { setGeocodeCache, getCachedGeocode } from './geocodeCache';
 
-const CACHE_KEY = 'search_cache_addresses_v4';
+const CACHE_KEY = 'search_cache_addresses_v5';
 const MAX_CACHE_SIZE = 100;
 const CENTER = { lat: 47.89286, lon: 28.29854 };
 

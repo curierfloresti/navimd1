@@ -3,7 +3,7 @@ import maplibregl from 'maplibre-gl';
 import { STYLE_URL, getRoute, haversine } from '../lib/api';
 import SearchPanel from './SearchPanel';
 import NavigationPanel from './NavigationPanel';
-import { Locate } from 'lucide-react';
+import { Locate, X } from 'lucide-react';
 
 // ===== FILTRU KALMAN =====
 class KalmanFilter1D {
@@ -200,8 +200,11 @@ export default function NavigatorApp() {
   const [rerouting, setRerouting] = useState(false);
   const lastReroutedAtRef = useRef(0);
   const offRouteSinceRef = useRef(null);
+  const arrivedRef = useRef(false);
+  const arrivedTimerRef = useRef(null);
 
   const [weather, setWeather] = useState(null);
+  const [arrived, setArrived] = useState(false);
 
   const [currentTime, setCurrentTime] = useState(new Date());
   useEffect(() => {
@@ -217,11 +220,13 @@ export default function NavigatorApp() {
     return h < 6 || h >= 19;
   })();
 
+  // Round the position so weather is not refetched on every GPS update.
+  const weatherLat = (filteredUserPos?.lat ?? rawUserPos?.lat ?? DEFAULT_CENTER[1]).toFixed(2);
+  const weatherLon = (filteredUserPos?.lon ?? rawUserPos?.lon ?? DEFAULT_CENTER[0]).toFixed(2);
+
   useEffect(() => {
     let cancelled = false;
-    const lat = filteredUserPos?.lat ?? rawUserPos?.lat ?? DEFAULT_CENTER[1];
-    const lon = filteredUserPos?.lon ?? rawUserPos?.lon ?? DEFAULT_CENTER[0];
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=weathercode,temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=auto&forecast_days=2`;
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${weatherLat}&longitude=${weatherLon}&daily=weathercode,temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=auto&forecast_days=2`;
 
     fetch(url)
       .then((r) => r.json())
@@ -232,7 +237,7 @@ export default function NavigatorApp() {
       .catch(() => {});
 
     return () => { cancelled = true; };
-  }, [filteredUserPos, rawUserPos]);
+  }, [weatherLat, weatherLon]);
 
   useEffect(() => {
     if (mapRef.current) return;
@@ -451,6 +456,9 @@ export default function NavigatorApp() {
     setRoute(null); setRouteCoords(null); setDestination(null);
     setCurrentStep(0); setNavStarted(false);
     offRouteSinceRef.current = null;
+    if (arrivedTimerRef.current) { clearTimeout(arrivedTimerRef.current); arrivedTimerRef.current = null; }
+    arrivedRef.current = false;
+    setArrived(false);
   }, []);
 
   const clearRoute = useCallback(() => {
@@ -484,15 +492,20 @@ export default function NavigatorApp() {
       });
       setFollowing(false);
     } catch (e) {
-      setError('Nu s-a putut construi ruta.');
+      if (destMarkerRef.current) { destMarkerRef.current.remove(); destMarkerRef.current = null; }
+      setDestination(null);
+      setError('Nu s-a putut construi ruta. Verifică conexiunea la internet și încearcă din nou.');
     }
   }, [rawUserPos, drawRoute, profile]);
 
   const startNavigation = useCallback(() => {
     if (!route || !rawUserPos) return;
+    setError(null);
     setNavStarted(true);
     setFollowing(true);
     offRouteSinceRef.current = null;
+    arrivedRef.current = false;
+    const startBearing = compass ?? rawUserPos.heading ?? 0;
     const map = mapRef.current;
     if (map) {
       if (routeGeomRef.current) {
@@ -504,7 +517,7 @@ export default function NavigatorApp() {
       map.easeTo({
         center: [rawUserPos.lon, rawUserPos.lat],
         zoom: 17,
-        bearing: compass ?? rawUserPos.heading ?? 0,
+        bearing: Number.isFinite(startBearing) ? startBearing : 0,
         pitch: 0,
         duration: 700,
         padding: { top: 280, bottom: 150, left: 0, right: 0 },
@@ -556,12 +569,16 @@ export default function NavigatorApp() {
       offRouteSinceRef.current = null;
     }
 
-    if (destination) {
+    if (destination && !arrivedRef.current) {
       const dArr = haversine(pos.lat, pos.lon, destination.lat, destination.lon);
       if (dArr < 20) {
-        setTimeout(() => {
+        arrivedRef.current = true;
+        setArrived(true);
+        arrivedTimerRef.current = setTimeout(() => {
+          arrivedTimerRef.current = null;
+          arrivedRef.current = false;
           resetAll();
-        }, 2000);
+        }, 2500);
       }
     }
   }, [filteredUserPos, route, currentStep, destination, navStarted, profile, drawRoute, rerouting, resetAll]);
@@ -589,6 +606,23 @@ export default function NavigatorApp() {
           onSelectDestination={handleSelectDestination}
           userPos={rawUserPos}
         />
+      )}
+
+      {error && !arrived && (
+        <div className="absolute left-3 right-3 z-40 flex justify-center pointer-events-none" style={{ top: 'calc(4.5rem + env(safe-area-inset-top, 0px))' }}>
+          <div className="pointer-events-auto flex items-center gap-2 rounded-xl bg-red-600/95 text-white text-sm px-3 py-2 shadow-lg max-w-[92%]">
+            <span>{error}</span>
+            <button onClick={() => setError(null)} className="text-white/80 shrink-0" aria-label="Închide"><X size={16} /></button>
+          </div>
+        </div>
+      )}
+
+      {arrived && (
+        <div className="absolute left-3 right-3 z-40 flex justify-center pointer-events-none" style={{ top: 'calc(4.5rem + env(safe-area-inset-top, 0px))' }}>
+          <div className="rounded-xl bg-green-600/95 text-white text-sm font-semibold px-4 py-2 shadow-lg">
+            Ai ajuns la destinație.
+          </div>
+        </div>
       )}
 
       <div className="absolute left-4 right-4 z-10 pointer-events-none" style={{ bottom: 'calc(1rem + env(safe-area-inset-bottom, 0px))' }}>

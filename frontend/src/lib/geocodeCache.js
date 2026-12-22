@@ -2,7 +2,7 @@
  * Cache for geocoded addresses. Ignore older cache keys as they can contain
  * incorrect locality/house coordinates from earlier app versions.
  */
-const GEOCODE_CACHE_KEY = 'geocode_cache_v4';
+const GEOCODE_CACHE_KEY = 'geocode_cache_v5';
 const MAX_GEOCODE_CACHE = 500;
 const FLORESTI_CENTER = { lat: 47.89286, lon: 28.29854 };
 const MAX_DISTANCE_METERS = 4000;
