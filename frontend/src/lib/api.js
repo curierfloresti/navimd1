@@ -13,7 +13,6 @@ const FLORESTI_CENTER = { lat: 47.89286, lon: 28.29854 };
 const MAX_DISTANCE_METERS = 4000;
 const OVERPASS_URL = 'https://overpass.openstreetmap.fr/api/interpreter';
 const PHOTON_URL = 'https://photon.komoot.io/api/';
-const NOMINATIM_URL = 'https://nominatim.openstreetmap.org/search';
 const OSRM_URL = 'https://router.project-osrm.org';
 
 function normalizeText(value) {
@@ -42,91 +41,6 @@ function distanceMeters(lat1, lon1, lat2, lon2) {
 function inFloresti(lat, lon) {
   return Number.isFinite(lat) && Number.isFinite(lon) && lat !== 0 && lon !== 0
     && distanceMeters(FLORESTI_CENTER.lat, FLORESTI_CENTER.lon, lat, lon) <= MAX_DISTANCE_METERS;
-}
-
-const CITY_CENTER_CACHE = new Map();
-const CITY_HOUSES_CACHE = new Map();
-
-export async function getCityCenter(city) {
-  const key = String(city || '').trim();
-  if (CITY_CENTER_CACHE.has(key)) return CITY_CENTER_CACHE.get(key);
-  let center = null;
-  try {
-    const url = `${PHOTON_URL}?q=${encodeURIComponent(key + ', Moldova')}&limit=5`;
-    const response = await fetch(url);
-    if (response.ok) {
-      const data = await response.json();
-      for (const feature of data.features || []) {
-        const props = feature.properties || {};
-        const name = props.name || props.city;
-        if (name && normalizeText(name) === normalizeText(key)) {
-          const country = normalizeText(props.country || '');
-          if (!country || country === 'moldova') {
-            const coords = feature.geometry?.coordinates || [];
-            if (coords.length >= 2) { center = { lat: Number(coords[1]), lon: Number(coords[0]) }; break; }
-          }
-        }
-      }
-      if (!center && (data.features || []).length) {
-        const feature = data.features[0];
-        const coords = feature.geometry?.coordinates || [];
-        if (coords.length >= 2) center = { lat: Number(coords[1]), lon: Number(coords[0]) };
-      }
-    }
-  } catch (error) { /* fall through */ }
-  if (!center) {
-    try {
-      const response = await fetch(`${NOMINATIM_URL}?q=${encodeURIComponent(key + ', Moldova')}&format=jsonv2&limit=5&countrycodes=md`, { headers: { 'User-Agent': 'Navigator-MD/1.0' } });
-      if (response.ok) {
-        const data = await response.json();
-        for (const item of data || []) {
-          const first = String(item.display_name || '').split(',')[0].trim();
-          if (normalizeText(first) === normalizeText(key)) { center = { lat: Number(item.lat), lon: Number(item.lon) }; break; }
-        }
-        if (!center && (data || []).length) center = { lat: Number(data[0].lat), lon: Number(data[0].lon) };
-      }
-    } catch (error) { /* ignore */ }
-  }
-  if (center) CITY_CENTER_CACHE.set(key, center);
-  return center;
-}
-
-export async function inCityArea(city, lat, lon) {
-  if (normalizeText(city) === 'floresti') return inFloresti(lat, lon);
-  const center = await getCityCenter(city);
-  if (!center) return true;
-  return Number.isFinite(lat) && Number.isFinite(lon) && lat !== 0 && lon !== 0
-    && distanceMeters(center.lat, center.lon, lat, lon) <= 6000;
-}
-
-async function loadCityHouses(city) {
-  const key = String(city || '').trim();
-  if (CITY_HOUSES_CACHE.has(key)) return CITY_HOUSES_CACHE.get(key);
-  const center = await getCityCenter(city);
-  const map = new Map();
-  if (center) {
-    const query = `[out:json][timeout:30];(node(around:4000,${center.lat},${center.lon})["addr:housenumber"]["addr:street"];way(around:4000,${center.lat},${center.lon})["addr:housenumber"]["addr:street"];);out tags center;`;
-    try {
-      const response = await fetch(OVERPASS_URL, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: `data=${encodeURIComponent(query)}` });
-      if (response.ok) {
-        const data = await response.json();
-        for (const element of data.elements || []) {
-          const tags = element.tags || {};
-          const street = normalizeText(tags['addr:street']);
-          const number = String(tags['addr:housenumber'] || '').trim();
-          if (!street || !number) continue;
-          const town = normalizeText(tags['addr:city'] || tags['addr:municipality'] || '');
-          if (town && !town.includes(normalizeText(city))) continue;
-          const lat = element.lat ?? element.center?.lat;
-          const lon = element.lon ?? element.center?.lon;
-          if (!map.has(street)) map.set(street, []);
-          map.get(street).push({ number, lat, lon });
-        }
-      }
-    } catch (error) { /* ignore */ }
-  }
-  CITY_HOUSES_CACHE.set(key, map);
-  return map;
 }
 
 // Street names used by the house data can differ from the road names
@@ -228,19 +142,7 @@ function streetNameVariants(street) {
   return names;
 }
 
-async function localStreetBuildings(street, city = 'Florești') {
-  if (normalizeText(city) !== 'floresti') {
-    const map = await loadCityHouses(city);
-    const key = normalizeText(street);
-    let houses = map.get(key);
-    if (!houses) {
-      for (const [mapKey, value] of map) {
-        if (normalizeStreet(mapKey) === normalizeStreet(key)) { houses = value; break; }
-      }
-    }
-    const numbers = [...new Set((houses || []).map((house) => house.number))];
-    return numbers.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
-  }
+async function localStreetBuildings(street) {
   const map = await loadAllHouses();
   const houses = housesForStreet(map, street);
   const numbers = [...new Set(houses.map((house) => house.number))];
@@ -249,11 +151,10 @@ async function localStreetBuildings(street, city = 'Florești') {
 
 // ===== GEOCODING =====
 
-async function photonFindHouse(street, building, city = 'Florești') {
+async function photonFindHouse(street, building) {
   const variants = streetNameVariants(street);
   const wantedHouse = normalizeText(building);
-  const center = await getCityCenter(city);
-  const url = `${PHOTON_URL}?limit=5&q=${encodeURIComponent(`${building} ${street}, ${city}, Moldova`)}` + (center ? `&lat=${center.lat}&lon=${center.lon}` : '');
+  const url = `${PHOTON_URL}?limit=5&q=${encodeURIComponent(`${building} ${street}, Florești`)}`;
   const response = await fetch(url);
   if (!response.ok) throw new Error(`Photon error ${response.status}`);
   const data = await response.json();
@@ -262,59 +163,31 @@ async function photonFindHouse(street, building, city = 'Florești') {
     const coords = feature.geometry?.coordinates || [];
     const lon = Number(coords[0]);
     const lat = Number(coords[1]);
-    if (!(await inCityArea(city, lat, lon))) continue;
+    if (!inFloresti(lat, lon)) continue;
     const featureStreet = normalizeStreet(props.street || props.name || '');
     if (!variants.has(featureStreet)) continue;
     if (normalizeText(props.housenumber || '') !== wantedHouse) continue;
     const locality = normalizeText(`${props.city || ''}${props.district || ''}${props.county || ''}`);
-    if (locality && !locality.includes(normalizeText(city))) continue;
+    if (locality && !locality.includes('floresti')) continue;
     return { lat, lon };
   }
-  const error = new Error(`Exact house address not found in ${city}`);
+  const error = new Error('Exact house address not found in Florești');
   error.response = { status: 404 };
   throw error;
 }
 
-async function localGeocode(street, building, city = 'Florești') {
+async function localGeocode(street, building) {
   const wantedHouse = normalizeText(building);
-  if (normalizeText(city) === 'floresti') {
-    try {
-      const map = await loadAllHouses();
-      const exact = housesForStreet(map, street)
-        .filter((house) => normalizeText(house.number) === wantedHouse && inFloresti(house.lat, house.lon));
-      if (exact.length === 1) return { lat: Number(exact[0].lat), lon: Number(exact[0].lon) };
-      if (exact.length > 1) {
-        try {
-          const pick = await photonFindHouse(street, building, city);
-          const nearest = exact.reduce((best, house) => (
-            distanceMeters(house.lat, house.lon, pick.lat, pick.lon) < distanceMeters(best.lat, best.lon, pick.lat, pick.lon)
-              ? house : best
-          ));
-          return { lat: Number(nearest.lat), lon: Number(nearest.lon) };
-        } catch (error) {
-          return { lat: Number(exact[0].lat), lon: Number(exact[0].lon) };
-        }
-      }
-    } catch (error) {
-      // Fall through to Photon.
-    }
-    return photonFindHouse(street, building, city);
-  }
-
   try {
-    const map = await loadCityHouses(city);
-    const key = normalizeText(street);
-    let houses = map.get(key);
-    if (!houses) {
-      for (const [mapKey, value] of map) {
-        if (normalizeStreet(mapKey) === normalizeStreet(key)) { houses = value; break; }
-      }
-    }
-    const exact = (houses || []).filter((house) => normalizeText(house.number) === wantedHouse && inCityArea(city, house.lat, house.lon));
+    const map = await loadAllHouses();
+    const exact = housesForStreet(map, street)
+      .filter((house) => normalizeText(house.number) === wantedHouse && inFloresti(house.lat, house.lon));
     if (exact.length === 1) return { lat: Number(exact[0].lat), lon: Number(exact[0].lon) };
     if (exact.length > 1) {
+      // The same number can be tagged twice in different places. Use Photon's pick
+      // and take the OpenStreetMap point closest to it.
       try {
-        const pick = await photonFindHouse(street, building, city);
+        const pick = await photonFindHouse(street, building);
         const nearest = exact.reduce((best, house) => (
           distanceMeters(house.lat, house.lon, pick.lat, pick.lon) < distanceMeters(best.lat, best.lon, pick.lat, pick.lon)
             ? house : best
@@ -327,89 +200,21 @@ async function localGeocode(street, building, city = 'Florești') {
   } catch (error) {
     // Fall through to Photon.
   }
-  return photonFindHouse(street, building, city);
+
+  return photonFindHouse(street, building);
 }
 
 // ===== PUBLIC API FUNCTIONS =====
 
-function isStreetFeature(props) {
-  if (props?.osm_key === 'highway') {
-    return !['bus_stop', 'turning_circle', 'crossing', 'traffic_signals', 'street_lamp'].includes(props.osm_value);
-  }
-  const name = normalizeText(props?.name || '');
-  return ['strada', 'stradela', 'bulevardul', 'bulevard', 'bd'].some((prefix) => name.startsWith(prefix));
-}
-
-async function photonStreetsForCity(q, city) {
-  const center = await getCityCenter(city);
-  const url = `${PHOTON_URL}?q=${encodeURIComponent(`${q}, ${city}, Moldova`)}&limit=15` + (center ? `&lat=${center.lat}&lon=${center.lon}` : '');
+export async function searchStreets(q, location = 'Florești') {
+  if (!BACKEND_URL) return localSearchStreets(q);
   try {
-    const response = await fetch(url);
-    if (!response.ok) return [];
-    const data = await response.json();
-    const wanted = normalizeStreet(q);
-    const seen = new Set();
-    const out = [];
-    for (const feature of data.features || []) {
-      const props = feature.properties || {};
-      if (!isStreetFeature(props)) continue;
-      const locality = normalizeText(`${props.city || ''}${props.district || ''}${props.county || ''}`);
-      if (locality && !locality.includes(normalizeText(city))) continue;
-      const name = String(props.name || '').trim();
-      if (!name) continue;
-      const key = normalizeStreet(name);
-      if (wanted && !key.includes(wanted)) continue;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push(name);
-    }
-    return out;
+    const { data } = await api.get('/search', { params: { q, location, lang: 'ro' } });
+    if (data && Array.isArray(data.results) && data.results.length) return data;
+    return localSearchStreets(q);
   } catch (error) {
-    return [];
+    return localSearchStreets(q);
   }
-}
-
-export async function searchStreets(q, cities = ['Florești']) {
-  const cityList = (Array.isArray(cities) ? cities : [cities]).filter(Boolean);
-  const effective = cityList.length ? cityList : ['Florești'];
-  const results = [];
-  const seen = new Set();
-  for (const city of effective) {
-    if (normalizeText(city) === 'floresti') {
-      const data = localSearchStreets(q);
-      for (const item of data.results || []) {
-        const key = `floresti|${normalizeStreet(item.name)}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        results.push({ ...item, parent_name: city, city });
-      }
-    } else {
-      const streets = await photonStreetsForCity(q, city);
-      for (const name of streets) {
-        const key = `${normalizeText(city)}|${normalizeStreet(name)}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        results.push({ id: `${normalizeText(city)}-${normalizeStreet(name)}`, name, parent_name: city, type: 'street', count: 0, buildings: [], city });
-      }
-    }
-  }
-  if (BACKEND_URL && effective.length === 1 && normalizeText(effective[0]) === 'floresti') {
-    try {
-      const { data } = await api.get('/search', { params: { q, location: 'Florești', lang: 'ro' } });
-      if (data && Array.isArray(data.results) && data.results.length) {
-        // Merge backend results for Florești if local returned nothing.
-        if (!results.length) {
-          for (const item of data.results) {
-            const key = `floresti|${normalizeStreet(item.name)}`;
-            if (seen.has(key)) continue;
-            seen.add(key);
-            results.push({ ...item, parent_name: 'Florești', city: 'Florești' });
-          }
-        }
-      }
-    } catch (error) { /* ignore */ }
-  }
-  return { results, priority_city: effective[0] || 'Florești', cities: effective };
 }
 
 function buildInstruction(step) {
@@ -475,10 +280,7 @@ export async function getRoute(fromLat, fromLon, toLat, toLon, profile = 'drivin
 }
 
 export async function getStreetBuildings(street, city = 'Florești') {
-  if (normalizeText(city) !== 'floresti') {
-    try { return await localStreetBuildings(street, city); } catch (error) { return []; }
-  }
-  if (!BACKEND_URL) return localStreetBuildings(street, city);
+  if (!BACKEND_URL) return localStreetBuildings(street);
   try {
     const { data } = await api.get('/buildings', { params: { street_name: street, city, lang: 'ro' } });
     if (data.buildings?.length) return data.buildings;
@@ -486,22 +288,19 @@ export async function getStreetBuildings(street, city = 'Florești') {
     // Fall through to local houses.
   }
   try {
-    return await localStreetBuildings(street, city);
+    return await localStreetBuildings(street);
   } catch (error) {
     return [];
   }
 }
 
 export async function geocodeBuilding(street, building, city = 'Florești') {
-  if (normalizeText(city) !== 'floresti') {
-    try { return await localGeocode(street, building, city); } catch (error) { return null; }
-  }
-  if (!BACKEND_URL) return localGeocode(street, building, city);
+  if (!BACKEND_URL) return localGeocode(street, building);
   try {
     const { data } = await api.get('/geocode', { params: { street, building, city } });
     return data;
   } catch (error) {
-    return localGeocode(street, building, city);
+    return localGeocode(street, building);
   }
 }
 
