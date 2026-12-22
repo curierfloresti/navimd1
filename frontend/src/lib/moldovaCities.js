@@ -17,4 +17,3 @@ const OTHER_CITIES = [
 export const MOLDOVA_CITIES = ['Florești', ...OTHER_CITIES.sort((a, b) =>
   a.localeCompare(b, 'ro', { sensitivity: 'base' })
 )];
-EOF
