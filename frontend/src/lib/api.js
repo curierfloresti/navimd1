@@ -362,6 +362,7 @@ const FALLBACK_STYLE_URL = {
     openmaptiles: {
       type: 'vector',
       url: 'https://tiles.openfreemap.org/planet',
+      maxzoom: 14,
       attribution: '© OpenFreeMap © OpenMapTiles © OpenStreetMap contributors',
     },
     // Building shapes: OpenFreeMap has only a few buildings at its max zoom, VersaTiles has all of them.
@@ -415,7 +416,7 @@ const FALLBACK_STYLE_URL = {
       paint: { 'line-color': '#c9bfa8', 'line-width': ['interpolate', ['linear'], ['zoom'], 15, 0.6, 19, 2.2] },
     },
     {
-      id: 'housenumber', type: 'symbol', source: 'openmaptiles', 'source-layer': 'housenumber', minzoom: 15,
+      id: 'housenumber', type: 'symbol', source: 'openmaptiles', 'source-layer': 'housenumber', minzoom: 14,
       layout: {
         'text-field': ['get', 'housenumber'],
         'text-font': ['Noto Sans Regular'],
