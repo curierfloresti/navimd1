@@ -415,7 +415,7 @@ const FALLBACK_STYLE_URL = {
       paint: { 'line-color': '#c9bfa8', 'line-width': ['interpolate', ['linear'], ['zoom'], 15, 0.6, 19, 2.2] },
     },
     {
-      id: 'housenumber', type: 'symbol', source: 'openmaptiles', 'source-layer': 'housenumber', minzoom: 15,
+      id: 'housenumber', type: 'symbol', source: 'openmaptiles', 'source-layer': 'housenumber', minzoom: 16,
       layout: {
         'text-field': ['get', 'housenumber'],
         'text-font': ['Noto Sans Regular'],
