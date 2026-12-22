@@ -409,6 +409,7 @@ export async function searchStreets(q, cities = ['Florești']) {
       }
     } catch (error) { /* ignore */ }
   }
+  try { console.log('searchStreets', q, effective, '->', results.map(r => r.name + '@' + r.city)); } catch(e){}
   return { results, priority_city: effective[0] || 'Florești', cities: effective };
 }
 
