@@ -639,11 +639,11 @@ export default function NavigatorApp() {
     const distOff = distToRouteMeters(pos.lat, pos.lon, coords);
     const now = Date.now();
 
-    if (distOff > 35) {
+    if (distOff > 25) {
       if (offRouteSinceRef.current == null) offRouteSinceRef.current = now;
       const elapsed = now - offRouteSinceRef.current;
-      const canReroute = now - lastReroutedAtRef.current > 6000;
-      if (elapsed > 2000 && canReroute && destination && !rerouting) {
+      const canReroute = now - lastReroutedAtRef.current > 3000;
+      if (elapsed > 1000 && canReroute && destination && !rerouting) {
         lastReroutedAtRef.current = now;
         offRouteSinceRef.current = null;
         setRerouting(true);
