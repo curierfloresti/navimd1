@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Building2, ChevronRight, MapPin, Search, X } from 'lucide-react';
-import { geocodeBuilding, getStreetBuildings, saveSearch, searchStreets } from '../lib/api';
+import { geocodeBuilding, getHouseCoordinate, getStreetBuildings, saveSearch, searchStreets } from '../lib/api';
 import { addAddressToCache } from '../lib/searchCache';
 import { getCachedGeocode, setGeocodeCache } from '../lib/geocodeCache';
 
@@ -203,14 +203,17 @@ export default function SearchPanel({ onSelectDestination }) {
     } else if (normalize(street) === 'strada 9 mai' && MANUAL_COORDS[house]) {
       coordinates = MANUAL_COORDS[house];
     } else {
-      try {
-        coordinates = await resolveAddress(street, house);
-      } catch (e) {
-        console.warn('Geocoding error', e);
-        setError(e?.response?.status === 404
-          ? 'Adresa nu a fost găsită în serviciul de geocodare.'
-          : 'Serviciul de geocodare nu a răspuns. Încearcă din nou.');
-        return;
+      coordinates = await getHouseCoordinate(street, house);
+      if (!coordinates) {
+        try {
+          coordinates = await resolveAddress(street, house);
+        } catch (e) {
+          console.warn('Geocoding error', e);
+          setError(e?.response?.status === 404
+            ? 'Adresa nu a fost găsită în serviciul de geocodare.'
+            : 'Serviciul de geocodare nu a răspuns. Încearcă din nou.');
+          return;
+        }
       }
     }
     // Never use a generic city center/street centroid for a house destination.

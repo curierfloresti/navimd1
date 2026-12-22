@@ -294,6 +294,21 @@ export async function getStreetBuildings(street, city = 'Florești') {
   }
 }
 
+export async function getHouseCoordinate(street, building) {
+  try {
+    const map = await loadAllHouses();
+    const wanted = normalizeText(building);
+    const candidates = housesForStreet(map, street)
+      .filter((house) => normalizeText(house.number) === wanted && inFloresti(house.lat, house.lon));
+    if (candidates.length) {
+      return { lat: Number(candidates[0].lat), lon: Number(candidates[0].lon) };
+    }
+  } catch (error) {
+    // Fall through to geocoding.
+  }
+  return null;
+}
+
 export async function geocodeBuilding(street, building, city = 'Florești') {
   if (!BACKEND_URL) return localGeocode(street, building);
   try {
