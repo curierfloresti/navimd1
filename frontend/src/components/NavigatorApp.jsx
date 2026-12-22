@@ -183,8 +183,6 @@ export default function NavigatorApp() {
   const snapPointRef = useRef(null);
   const lastUpdateTimeRef = useRef(0);
   const firstPositionRef = useRef(true);
-  const latestUserPosRef = useRef(null);
-  const initialFlyDoneRef = useRef(false);
   const hasPositionRef = useRef(false);
 
   const [mapReady, setMapReady] = useState(false);
@@ -352,9 +350,6 @@ export default function NavigatorApp() {
     if (!userMarkerRef.current) {
       const el = document.createElement('div');
       el.className = 'user-dot';
-      const core = document.createElement('div');
-      core.className = 'user-dot-core';
-      el.appendChild(core);
       userMarkerRef.current = new maplibregl.Marker({ element: el, anchor: 'center' })
         .setLngLat([lon, lat])
         .addTo(map);
@@ -362,18 +357,6 @@ export default function NavigatorApp() {
       userMarkerRef.current.setLngLat([lon, lat]);
     }
   }, [mapReady]);
-
-  // If geolocation arrived before the map was ready, center and show the dot now.
-  useEffect(() => {
-    if (!mapReady || !mapRef.current || initialFlyDoneRef.current) return;
-    const p = latestUserPosRef.current;
-    if (!p) return;
-    initialFlyDoneRef.current = true;
-    firstPositionRef.current = false;
-    updateUserMarker(p.lat, p.lon);
-    mapRef.current.flyTo({ center: [p.lon, p.lat], zoom: 18.5, duration: 1200 });
-    setFollowing(true);
-  }, [mapReady, updateUserMarker]);
 
   useEffect(() => {
     if (!('geolocation' in navigator)) return;
@@ -389,11 +372,9 @@ export default function NavigatorApp() {
       const filtered = kalmanFilterRef.current.update(latitude, longitude);
       setRawUserPos({ lat: latitude, lon: longitude, heading, accuracy, speed });
       setFilteredUserPos({ lat: filtered.lat, lon: filtered.lon, heading, accuracy, speed });
-      latestUserPosRef.current = { lat: filtered.lat, lon: filtered.lon, heading, accuracy, speed };
 
       if (firstPositionRef.current && mapRef.current) {
         firstPositionRef.current = false;
-        initialFlyDoneRef.current = true;
         const map = mapRef.current;
         map.flyTo({
           center: [filtered.lon, filtered.lat],
