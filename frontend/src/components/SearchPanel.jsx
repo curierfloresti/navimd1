@@ -304,22 +304,26 @@ export default function SearchPanel({ onSelectDestination }) {
         </div>}
       </div>}
       {adminOpen && (
-        <div className="absolute inset-0 z-50 flex items-end justify-center px-4 pb-6" style={{ background: 'rgba(0,0,0,0.35)' }} onClick={() => setAdminOpen(false)}>
-          <div className="w-full max-w-md rounded-2xl p-5 shadow-2xl max-h-[70vh] overflow-auto" style={{ background: '#ffffff', color: '#111827' }} onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between mb-1">
-              <div className="text-base font-bold">Selectează localitățile pentru căutare</div>
-              <button onClick={() => setAdminOpen(false)} className="text-gray-500" aria-label="Închide">✕</button>
+        <div className="fixed inset-0 z-50 flex items-end justify-center px-4 pb-6" style={{ background: 'rgba(0,0,0,0.35)' }} onClick={() => setAdminOpen(false)}>
+          <div className="w-full max-w-md rounded-2xl shadow-2xl flex flex-col" style={{ background: '#ffffff', color: '#111827', maxHeight: '80vh' }} onClick={(e) => e.stopPropagation()}>
+            <div className="p-5 pb-2 shrink-0">
+              <div className="flex items-center justify-between mb-1">
+                <div className="text-base font-bold">Selectează localitățile pentru căutare</div>
+                <button onClick={() => setAdminOpen(false)} className="text-gray-500 text-xl leading-none" aria-label="Închide">✕</button>
+              </div>
+              <div className="text-sm" style={{ color: '#4b5563' }}>Bifează localitățile în care să se caute strada. Florești este întotdeauna primul.</div>
             </div>
-            <div className="text-sm mb-3" style={{ color: '#4b5563' }}>Bifează localitățile în care să se caute strada. Florești este întotdeauna primul.</div>
-            <div className="space-y-1">
-              {MOLDOVA_CITIES.map((city) => (
-                <label key={city} className="flex items-center gap-2 py-1 cursor-pointer">
-                  <input type="checkbox" checked={selectedCities.includes(city)} disabled={city === 'Florești'} onChange={() => toggleCity(city)} />
-                  <span>{city}</span>
-                </label>
-              ))}
+            <div className="px-5 overflow-auto flex-1" style={{ minHeight: 0 }}>
+              <div className="space-y-1 pb-2">
+                {MOLDOVA_CITIES.map((city) => (
+                  <label key={city} className="flex items-center gap-2 py-1 cursor-pointer">
+                    <input type="checkbox" checked={selectedCities.includes(city)} disabled={city === 'Florești'} onChange={() => toggleCity(city)} />
+                    <span>{city}</span>
+                  </label>
+                ))}
+              </div>
             </div>
-            <div className="mt-4 flex gap-2">
+            <div className="p-5 pt-2 shrink-0 flex gap-2 border-t" style={{ borderColor: '#e5e7eb' }}>
               <button onClick={toggleAll} className="flex-1 py-2 rounded-xl font-semibold" style={{ background: '#dbeafe', color: '#1e3a8a' }}>{allSelected ? 'Scoate toate bifele' : 'Bifează toate'}</button>
               <button onClick={() => setAdminOpen(false)} className="flex-1 py-2 rounded-xl font-semibold" style={{ background: '#e5e7eb', color: '#111827' }}>Închide</button>
             </div>
