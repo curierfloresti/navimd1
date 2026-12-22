@@ -534,7 +534,7 @@ export default function NavigatorApp() {
 
   const handleSelectDestination = useCallback(async (dest, useCustom = false) => {
     setError(null);
-    if (!rawUserPos) { setError('Aștept semnal GPS.'); return; }
+    if (!rawUserPos) { setError('Activează GPS.'); return; }
     setDestination(dest);
     const map = mapRef.current;
     if (destMarkerRef.current) destMarkerRef.current.remove();
