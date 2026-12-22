@@ -264,6 +264,9 @@ export default function NavigatorApp() {
         // Keep every layer visible at deep zoom; a layer maxzoom would blank the map.
         layers.forEach((l) => {
           if (l.maxzoom != null && l.maxzoom < 24) map.setLayerZoomRange(l.id, l.minzoom ?? 0, 24);
+          // Raster sources must stop at zoom 19; deeper zoom is scaled from zoom 19 tiles.
+          const src = map.getSource(l.source);
+          if (l.type === 'raster' && src && src.maxzoom > 19) src.maxzoom = 19;
         });
         const houseLayers = layers.filter((l) =>
           l.id.includes('house') ||

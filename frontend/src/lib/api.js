@@ -311,6 +311,8 @@ const FALLBACK_STYLE_URL = {
       type: 'raster',
       tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
       tileSize: 256,
+      // OpenStreetMap has no tiles above zoom 19; the map scales zoom 19 tiles for deeper zoom.
+      maxzoom: 19,
       attribution: '© OpenStreetMap contributors',
     },
   },

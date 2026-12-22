@@ -343,7 +343,7 @@ async def root():
 async def map_style():
     return {
         "version": 8, "name": "osm-style",
-        "sources": {"osm": {"type": "raster", "tiles": ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], "tileSize": 256, "attribution": "© OpenStreetMap contributors"}},
+        "sources": {"osm": {"type": "raster", "tiles": ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], "tileSize": 256, "maxzoom": 19, "attribution": "© OpenStreetMap contributors"}},
         "layers": [{"id": "osm-tiles", "type": "raster", "source": "osm", "minzoom": 0, "maxzoom": 24}],
     }
 
