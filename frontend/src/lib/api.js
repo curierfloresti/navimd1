@@ -451,6 +451,19 @@ const FALLBACK_STYLE_URL = {
       paint: { 'text-color': '#555555', 'text-halo-color': '#ffffff', 'text-halo-width': 1 },
     },
     {
+      id: 'poi-label', type: 'symbol', source: 'openmaptiles', 'source-layer': 'poi', minzoom: 16,
+      // Shops, pharmacies and other places; hide transport and utility points.
+      filter: ['match', ['get', 'class'], ['parking', 'parking_garage', 'bicycle_parking', 'bicycle_rental', 'car_sharing', 'taxi', 'bus', 'railway', 'ferry_terminal', 'toilets', 'bench', 'drinking_water', 'recycling', 'waste_basket', 'atm'], false, true],
+      layout: {
+        'text-field': ['coalesce', ['get', 'name:ro'], ['get', 'name']],
+        'text-font': ['Noto Sans Regular'],
+        'text-size': ['interpolate', ['linear'], ['zoom'], 16, 10.5, 17, 11.5, 18, 12.5, 19, 13.5],
+        'text-max-width': 7,
+        'text-padding': 2,
+      },
+      paint: { 'text-color': '#7d766a', 'text-halo-color': '#f7f3ea', 'text-halo-width': 1.4 },
+    },
+    {
       id: 'road-label', type: 'symbol', source: 'openmaptiles', 'source-layer': 'transportation_name', minzoom: 14,
       layout: {
         'symbol-placement': 'line',
