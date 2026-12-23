@@ -27,6 +27,17 @@ class KalmanFilter1D {
     this.p = (1 - k) * this.p;
     return this.x;
   }
+  // Fixed-gain version: the caller decides how much to trust the new point.
+  updateWithGain(measurement, gain) {
+    if (!this.initialized) {
+      this.x = measurement;
+      this.p = 1.0;
+      this.initialized = true;
+      return this.x;
+    }
+    this.x = this.x + gain * (measurement - this.x);
+    return this.x;
+  }
 }
 
 class KalmanFilter2D {
@@ -36,6 +47,15 @@ class KalmanFilter2D {
   }
   update(lat, lon) {
     return { lat: this.filterLat.update(lat), lon: this.filterLon.update(lon) };
+  }
+  // While moving, follow the GPS closely so the dot does not trail behind.
+  // While standing still, average more to hide GPS jitter.
+  updateAdaptive(lat, lon, moving) {
+    const gain = moving ? 0.85 : 0.4;
+    return {
+      lat: this.filterLat.updateWithGain(lat, gain),
+      lon: this.filterLon.updateWithGain(lon, gain),
+    };
   }
 }
 
@@ -204,6 +224,8 @@ export default function NavigatorApp() {
   const lastVelPosRef = useRef(null);
   const courseRef = useRef(null);
   const lastCoursePosRef = useRef(null);
+  const lastRawPosRef = useRef(null);
+  const fixIntervalRef = useRef(1);
   const bearingRef = useRef(0);
   const bearingTargetRef = useRef(0);
   const zoomRef = useRef(18);
@@ -444,12 +466,19 @@ export default function NavigatorApp() {
       const target = targetPosRef.current;
       const cur = displayPosRef.current;
       if (target && cur) {
-        // Predict a little ahead between fixes, then fade the lead out if no fix comes.
+        // Keep the dot on the current GPS point between fixes. The filter
+        // trails by about (1 - gain) / gain per fix and the ease adds 0.15 s,
+        // so the prediction starts with that lag and grows with elapsed time.
+        // The lead fades out if no fix comes for a while.
         const elapsed = Math.max(0, now - target.t);
-        const lead = elapsed <= 900 ? elapsed / 1000 : Math.max(0, 1 - (elapsed - 900) / 900) * 0.9;
+        const lag = Math.min(0.6, ((1 - 0.85) / 0.85) * fixIntervalRef.current + 0.15);
+        const maxLead = lag + 1.6;
+        const lead = elapsed <= 2500
+          ? lag + Math.min(1.6, elapsed / 1000)
+          : Math.max(0, maxLead - (elapsed - 2500) / 1000);
         const pLat = target.lat + velRef.current.vLat * lead;
         const pLon = target.lon + velRef.current.vLon * lead;
-        const a = 1 - Math.exp(-dt / 0.22);
+        const a = 1 - Math.exp(-dt / 0.15);
         displayPosRef.current = { lat: cur.lat + (pLat - cur.lat) * a, lon: cur.lon + (pLon - cur.lon) * a };
       }
       const nav = navStartedRef.current;
@@ -497,9 +526,28 @@ export default function NavigatorApp() {
       setError((prev) => (prev === 'Nu s-a putut obține geolocația.' ? null : prev));
       const now = Date.now();
       if (now - lastUpdateTimeRef.current < 100) return;
+      if (lastUpdateTimeRef.current) {
+        const iv = (now - lastUpdateTimeRef.current) / 1000;
+        if (iv >= 0.2 && iv <= 3) fixIntervalRef.current = fixIntervalRef.current * 0.7 + iv * 0.3;
+      }
       lastUpdateTimeRef.current = now;
 
-      const filtered = kalmanFilterRef.current.update(latitude, longitude);
+      // Moving or standing still: the filter follows fast on the road so the
+      // dot passes an intersection when the user does, and smooths at rest.
+      const prevRaw = lastRawPosRef.current;
+      let moving = false;
+      if (typeof speed === 'number' && speed >= 0) {
+        moving = speed > 1;
+      } else if (prevRaw) {
+        const mdt = (now - prevRaw.t) / 1000;
+        if (mdt > 0.2) {
+          const moved = haversine(prevRaw.lat, prevRaw.lon, latitude, longitude);
+          moving = moved > 3 && moved / mdt > 1;
+        }
+      }
+      lastRawPosRef.current = { lat: latitude, lon: longitude, t: now };
+
+      const filtered = kalmanFilterRef.current.updateAdaptive(latitude, longitude, moving);
       setRawUserPos({ lat: latitude, lon: longitude, heading, accuracy, speed });
       setFilteredUserPos({ lat: filtered.lat, lon: filtered.lon, heading, accuracy, speed });
       filteredPosRef.current = { lat: filtered.lat, lon: filtered.lon };
@@ -523,12 +571,16 @@ export default function NavigatorApp() {
         const dt = (t - pv.t) / 1000;
         const d = haversine(pv.lat, pv.lon, filtered.lat, filtered.lon);
         if (dt > 0.2 && dt < 5 && d < 40) {
-          const k = 0.35;
+          const k = 0.45;
           velRef.current = {
             vLat: velRef.current.vLat * (1 - k) + ((filtered.lat - pv.lat) / dt) * k,
             vLon: velRef.current.vLon * (1 - k) + ((filtered.lon - pv.lon) / dt) * k,
           };
         }
+      }
+      // A reported speed near zero means the user stopped; do not run ahead.
+      if (typeof speed === 'number' && speed >= 0 && speed < 0.5) {
+        velRef.current = { vLat: 0, vLon: 0 };
       }
       lastVelPosRef.current = { lat: filtered.lat, lon: filtered.lon, t };
 
