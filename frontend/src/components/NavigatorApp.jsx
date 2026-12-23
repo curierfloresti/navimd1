@@ -187,12 +187,26 @@ class WakeLockManager {
   }
 }
 
+// Distances in meters between the direction arrows on the route line.
+const ARROW_SPACINGS = [20, 30, 40, 50, 60, 80, 100, 120, 150, 200, 250, 300, 400, 500, 750, 1000, 1500, 2000];
+
+// Pick a spacing so arrows are about 70 screen pixels apart at any zoom.
+function chooseArrowSpacing(metersPerPixel) {
+  const want = 70 * metersPerPixel;
+  for (let i = 0; i < ARROW_SPACINGS.length; i++) {
+    if (ARROW_SPACINGS[i] >= want) return ARROW_SPACINGS[i];
+  }
+  return ARROW_SPACINGS[ARROW_SPACINGS.length - 1];
+}
+
 // The blue line is drawn straight on the SVG, so the follow loop can cut the
 // passed part every frame without a React render.
 function RouteOverlay({ routeCoords, map, apiRef }) {
   const baseRef = useRef(null);
   const lineRef = useRef(null);
+  const arrowsRef = useRef(null);
   const coordsRef = useRef(routeCoords || null);
+  const startDistRef = useRef(0);
 
   useEffect(() => {
     if (!map) return;
@@ -200,21 +214,74 @@ function RouteOverlay({ routeCoords, map, apiRef }) {
       const coords = coordsRef.current;
       const base = baseRef.current;
       const line = lineRef.current;
-      if (!base || !line) return;
+      const arrows = arrowsRef.current;
+      if (!base || !line || !arrows) return;
       if (!coords || coords.length < 2) {
         base.setAttribute('points', '');
         line.setAttribute('points', '');
+        arrows.setAttribute('d', '');
         return;
       }
-      const pts = coords.map(([lng, lat]) => {
-        const p = map.project([lng, lat]);
-        return `${p.x},${p.y}`;
-      }).join(' ');
+      const scr = coords.map(([lng, lat]) => map.project([lng, lat]));
+      const pts = scr.map((p) => `${p.x},${p.y}`).join(' ');
       base.setAttribute('points', pts);
       line.setAttribute('points', pts);
+
+      // Direction arrows at fixed road distances, so they stay on the road
+      // while the line is cut behind the dot.
+      let zoom = 14;
+      let centerLat = 47.9;
+      try {
+        zoom = map.getZoom();
+        centerLat = map.getCenter().lat;
+      } catch (err) { /* map removed */ }
+      const mpp = (156543.03392 * Math.cos(centerLat * Math.PI / 180)) / Math.pow(2, zoom);
+      const spacing = chooseArrowSpacing(mpp);
+      const startDist = startDistRef.current;
+      let cum = startDist;
+      let nextAt = (Math.floor(startDist / spacing) + 1) * spacing;
+      let d = '';
+      const size = 7;
+      for (let i = 0; i < coords.length - 1; i++) {
+        const a = coords[i];
+        const b = coords[i + 1];
+        const segLen = haversine(a[1], a[0], b[1], b[0]);
+        if (segLen <= 0) continue;
+        while (nextAt <= cum + segLen) {
+          const t = (nextAt - cum) / segLen;
+          const lng = a[0] + (b[0] - a[0]) * t;
+          const latp = a[1] + (b[1] - a[1]) * t;
+          const p = map.project([lng, latp]);
+          let dx = scr[i + 1].x - scr[i].x;
+          let dy = scr[i + 1].y - scr[i].y;
+          const len = Math.hypot(dx, dy);
+          if (len > 0.001) {
+            dx /= len;
+            dy /= len;
+            const nx = -dy;
+            const ny = dx;
+            const tipX = p.x + dx * size;
+            const tipY = p.y + dy * size;
+            const bx = p.x - dx * size * 0.6;
+            const by = p.y - dy * size * 0.6;
+            const lx = bx + nx * size * 0.85;
+            const ly = by + ny * size * 0.85;
+            const rx = bx - nx * size * 0.85;
+            const ry = by - ny * size * 0.85;
+            d += `M${tipX.toFixed(1)},${tipY.toFixed(1)}L${lx.toFixed(1)},${ly.toFixed(1)}L${rx.toFixed(1)},${ry.toFixed(1)}Z`;
+          }
+          nextAt += spacing;
+        }
+        cum += segLen;
+      }
+      arrows.setAttribute('d', d);
     };
     const api = {
-      setCoords: (coords) => { coordsRef.current = coords || null; update(); },
+      setCoords: (coords, startDist = 0) => {
+        coordsRef.current = coords || null;
+        startDistRef.current = startDist || 0;
+        update();
+      },
     };
     if (apiRef) apiRef.current = api;
     update();
@@ -232,7 +299,7 @@ function RouteOverlay({ routeCoords, map, apiRef }) {
   }, [map, apiRef]);
 
   useEffect(() => {
-    if (apiRef && apiRef.current) apiRef.current.setCoords(routeCoords || null);
+    if (apiRef && apiRef.current) apiRef.current.setCoords(routeCoords || null, 0);
     else coordsRef.current = routeCoords || null;
   }, [routeCoords, apiRef]);
 
@@ -240,6 +307,7 @@ function RouteOverlay({ routeCoords, map, apiRef }) {
     <svg style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 10 }}>
       <polyline ref={baseRef} fill="none" stroke="#1d4ed8" strokeWidth="12" strokeOpacity="0.25" strokeLinecap="round" strokeLinejoin="round" />
       <polyline ref={lineRef} fill="none" stroke="#2c7be5" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
+      <path ref={arrowsRef} fill="#ffffff" fillOpacity="0.95" stroke="none" />
     </svg>
   );
 }
@@ -287,6 +355,7 @@ export default function NavigatorApp() {
   const routeApiRef = useRef(null);
   const trimIndexRef = useRef(0);
   const trimPointRef = useRef(null);
+  const routeCumRef = useRef(null);
 
   const [mapReady, setMapReady] = useState(false);
   const [mapInstance, setMapInstance] = useState(null);
@@ -512,7 +581,9 @@ export default function NavigatorApp() {
     const prev = trimPointRef.current;
     if (prev && prev.index === index && haversine(prev.lat, prev.lon, point[1], point[0]) < 0.2) return;
     trimPointRef.current = { index, lat: point[1], lon: point[0] };
-    if (routeApiRef.current) routeApiRef.current.setCoords([point, ...full.slice(index + 1)]);
+    const cum = routeCumRef.current;
+    const d0 = cum ? (cum[index] || 0) + haversine(full[index][1], full[index][0], point[1], point[0]) : 0;
+    if (routeApiRef.current) routeApiRef.current.setCoords([point, ...full.slice(index + 1)], d0);
   }, []);
 
   const stopFollowLoop = useCallback(() => {
@@ -722,6 +793,13 @@ export default function NavigatorApp() {
 
   const drawRoute = useCallback((geo) => {
     routeGeomRef.current = geo.coordinates;
+    const cum = [0];
+    for (let i = 1; i < geo.coordinates.length; i++) {
+      const a = geo.coordinates[i - 1];
+      const b = geo.coordinates[i];
+      cum.push(cum[i - 1] + haversine(a[1], a[0], b[1], b[0]));
+    }
+    routeCumRef.current = cum;
     trimIndexRef.current = 0;
     trimPointRef.current = null;
     setRouteCoords(geo.coordinates);
@@ -738,6 +816,7 @@ export default function NavigatorApp() {
     setFollowing(true);
     routeGeomRef.current = null;
     snapPointRef.current = null;
+    routeCumRef.current = null;
     trimIndexRef.current = 0;
     trimPointRef.current = null;
     setRoute(null); setRouteCoords(null); setDestination(null);
@@ -808,8 +887,11 @@ export default function NavigatorApp() {
       const { index, point } = findClosestPointOnRoute(pos.lat, pos.lon, routeGeomRef.current);
       const newCoords = [point, ...routeGeomRef.current.slice(index + 1)];
       trimIndexRef.current = index;
-      trimPointRef.current = { index, lat: point[1], lon: point[0] };
+      trimPointRef.current = null;
+      const cum = routeCumRef.current;
+      const d0 = cum ? (cum[index] || 0) + haversine(routeGeomRef.current[index][1], routeGeomRef.current[index][0], point[1], point[0]) : 0;
       setRouteCoords(newCoords);
+      if (routeApiRef.current) routeApiRef.current.setCoords(newCoords, d0);
     }
     // Start the map along the current road. After that the map follows the
     // real direction of movement.
