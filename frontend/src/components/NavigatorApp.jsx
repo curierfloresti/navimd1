@@ -346,7 +346,19 @@ export default function NavigatorApp() {
         lon: useFeature ? fLon : tapLon,
       });
     });
-    map.on('dragstart', () => setFollowing(false));
+    // Any touch or drag on the map stops the follow camera at once, so the
+    // user can look around; the Locate button turns following back on.
+    const onUserMove = () => {
+      if (followFrameRef.current != null) {
+        cancelAnimationFrame(followFrameRef.current);
+        followFrameRef.current = null;
+      }
+      followingRef.current = false;
+      setFollowing(false);
+    };
+    map.on('dragstart', onUserMove);
+    map.on('touchstart', onUserMove);
+    map.on('mousedown', onUserMove);
     mapRef.current = map;
     return () => {
       if (mapRef.current) {
