@@ -187,6 +187,62 @@ class WakeLockManager {
   }
 }
 
+// Small colored badge icons for map places (shops, pharmacies, food, health).
+function addPoiIcons(map) {
+  const make = (color, drawGlyph) => {
+    const size = 64;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.clearRect(0, 0, size, size);
+    ctx.beginPath();
+    ctx.arc(32, 34, 28, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(32, 32, 25, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineCap = 'round';
+    drawGlyph(ctx);
+    return ctx.getImageData(0, 0, size, size);
+  };
+  const cross = (ctx) => {
+    ctx.fillRect(27, 17, 10, 30);
+    ctx.fillRect(17, 27, 30, 10);
+  };
+  const icons = {
+    'poi-pharmacy': make('#1e9e5a', cross),
+    'poi-health': make('#d64545', cross),
+    'poi-shop': make('#2f6fb3', (ctx) => {
+      ctx.fillRect(21, 30, 22, 18);
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(32, 30, 7, Math.PI, 0);
+      ctx.stroke();
+    }),
+    'poi-food': make('#d97a1f', (ctx) => {
+      ctx.fillRect(21, 29, 19, 17);
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(41, 36, 6, -Math.PI / 2, Math.PI / 2);
+      ctx.stroke();
+    }),
+    'poi-other': make('#6b7280', (ctx) => {
+      ctx.beginPath();
+      ctx.arc(32, 32, 7, 0, Math.PI * 2);
+      ctx.fill();
+    }),
+  };
+  Object.entries(icons).forEach(([name, image]) => {
+    if (image && !map.hasImage(name)) map.addImage(name, image, { pixelRatio: 2 });
+  });
+}
+
 // Distances in meters between the direction arrows on the route line.
 const ARROW_SPACINGS = [20, 30, 40, 50, 60, 80, 100, 120, 150, 200, 250, 300, 400, 500, 750, 1000, 1500, 2000];
 
@@ -434,6 +490,7 @@ export default function NavigatorApp() {
       setMapReady(true);
       setMapInstance(map);
       try {
+        addPoiIcons(map);
         const layers = map.getStyle().layers;
         // Keep every layer visible at deep zoom; a layer maxzoom would blank the map.
         layers.forEach((l) => {
