@@ -346,6 +346,39 @@ export default function NavigatorApp() {
         lon: useFeature ? fLon : tapLon,
       });
     });
+    // iOS can start the page with a wrong viewport size, and MapLibre ignores
+    // the first container resize. Re-check the canvas size on load, on viewport
+    // change and a few times after start, so the map always fills the screen.
+    const syncMapSize = () => {
+      try {
+        if (!map.getCanvas()) return;
+        const container = map.getContainer();
+        const canvas = map.getCanvas();
+        if (!container || !canvas) return;
+        if (container.clientWidth <= 0 || container.clientHeight <= 0) return;
+        if (canvas.clientWidth !== container.clientWidth || canvas.clientHeight !== container.clientHeight) {
+          map.resize();
+          map.triggerRepaint();
+        }
+      } catch (err) { /* map removed */ }
+    };
+    const resizeTimers = [];
+    const onViewportChange = () => {
+      syncMapSize();
+      resizeTimers.push(setTimeout(syncMapSize, 250));
+      resizeTimers.push(setTimeout(syncMapSize, 1000));
+    };
+    const onVisibilityChangeMap = () => {
+      if (document.visibilityState === 'visible') onViewportChange();
+    };
+    window.addEventListener('resize', onViewportChange);
+    window.addEventListener('orientationchange', onViewportChange);
+    window.addEventListener('pageshow', onViewportChange);
+    document.addEventListener('visibilitychange', onVisibilityChangeMap);
+    resizeTimers.push(setTimeout(syncMapSize, 300));
+    resizeTimers.push(setTimeout(syncMapSize, 1200));
+    resizeTimers.push(setTimeout(syncMapSize, 3000));
+
     // Any touch or drag on the map stops the follow camera at once, so the
     // user can look around; the Locate button turns following back on.
     const onUserMove = () => {
@@ -361,6 +394,11 @@ export default function NavigatorApp() {
     map.on('mousedown', onUserMove);
     mapRef.current = map;
     return () => {
+      resizeTimers.forEach((t) => clearTimeout(t));
+      window.removeEventListener('resize', onViewportChange);
+      window.removeEventListener('orientationchange', onViewportChange);
+      window.removeEventListener('pageshow', onViewportChange);
+      document.removeEventListener('visibilitychange', onVisibilityChangeMap);
       if (mapRef.current) {
         mapRef.current.remove();
         mapRef.current = null;
