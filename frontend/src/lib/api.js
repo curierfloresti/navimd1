@@ -60,6 +60,7 @@ const STREET_ALIASES = {
   [normalizeText('Strada Constantin Negruzzi')]: { houses: 'stradaconstantinnegruta', search: ['Strada Constantin Negruță'] },
   [normalizeText('Strada Gribov')]: { houses: 'stradanicolaegribov', search: [] },
   [normalizeText('Strada Vasile Alexandri')]: { houses: 'stradavasilealecsandri', search: [] },
+  [normalizeText('Strada Ștefan cel Mare')]: { houses: 'stradastefancelmaresisfint', search: [] },
   [normalizeText('Piața Independenței')]: { houses: 'stradaindependentei', search: [] },
   [normalizeText('Stradela Constantin Stamati')]: { houses: 'stradaconstantinstamati', search: [] },
   [normalizeText('Stradela Gheorghe Asachi')]: { houses: 'stradagheorgheasachi', search: [] },

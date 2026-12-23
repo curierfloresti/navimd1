@@ -28,8 +28,10 @@ export const FLORESTI_STREETS = [
   'Strada Speranța', 'Strada Sportivului', 'Strada Tamara Ciobanu', 'Strada Tineretului',
   'Strada Tinereții', 'Strada Toma Ciorbă', 'Strada Trandafirilor', 'Strada Tricolorului',
   'Strada Vasile Alecsandri', 'Strada Vasile Alexandri', 'Strada Vasile Lupu',
-  'Strada Victoriei', 'Strada Vilelor', 'Strada Vladimir Maiakovski', 'Strada Școlii',
-  'Strada Ștefan cel Mare', 'Strada Ștefan cel Mare și Sfînt', 'Stradela 28 Iunie',
+  'Strada Victoriei', 'Strada Vilelor', 'Strada Vladimir Maiakovski',   'Strada Școlii',
+  // The road in Florești is "Ștefan cel Mare și Sfînt". A single house is
+  // tagged "Ștefan cel Mare" in OpenStreetMap; it is listed under the full name.
+  'Strada Ștefan cel Mare și Sfînt', 'Stradela 28 Iunie',
   'Stradela 8 Martie', 'Stradela Alexandru Plămădeală', 'Stradela Codrilor',
   'Stradela Constantin Stamati',   'Stradela Emilian Bucov', 'Stradela Gheorghe Asachi', 'Stradela Grigore Kotovski',
   'Stradela Iurii Gagarin', 'Stradela Lăutarilor', 'Stradela Miorița', 'Stradela Nicolae Tcaci',
