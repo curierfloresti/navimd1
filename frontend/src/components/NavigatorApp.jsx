@@ -112,6 +112,39 @@ function findClosestPointOnRoute(lat, lon, coords) {
   return { index: bestIdx, point: bestPoint, distance: minDist };
 }
 
+// Same as findClosestPointOnRoute, but looks first near the last point on the
+// route. Falls back to the whole route when the user is far from that part.
+function findClosestPointNear(lat, lon, coords, fromIdx) {
+  if (!coords || coords.length < 2) {
+    return { index: 0, point: coords?.[0] || [0, 0], distance: Infinity };
+  }
+  const start = Math.max(0, Math.min(coords.length - 2, fromIdx - 2));
+  const end = Math.min(coords.length - 1, start + 40);
+  let minDist = Infinity;
+  let bestIdx = -1;
+  let bestPoint = null;
+  for (let i = start; i < end; i++) {
+    const a = coords[i];
+    const b = coords[i + 1];
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const len2 = dx * dx + dy * dy;
+    if (len2 === 0) continue;
+    let t = ((lon - a[0]) * dx + (lat - a[1]) * dy) / len2;
+    t = Math.max(0, Math.min(1, t));
+    const projLon = a[0] + t * dx;
+    const projLat = a[1] + t * dy;
+    const d = haversine(lat, lon, projLat, projLon);
+    if (d < minDist) {
+      minDist = d;
+      bestIdx = i;
+      bestPoint = [projLon, projLat];
+    }
+  }
+  if (bestIdx < 0 || minDist > 25) return findClosestPointOnRoute(lat, lon, coords);
+  return { index: bestIdx, point: bestPoint, distance: minDist };
+}
+
 // Direction of the current road segment at the given position.
 // Used only while the user is not moving, so a turn is not shown before
 // the user actually turns.
@@ -154,20 +187,36 @@ class WakeLockManager {
   }
 }
 
-function RouteOverlay({ routeCoords, map }) {
-  const [points, setPoints] = useState([]);
+// The blue line is drawn straight on the SVG, so the follow loop can cut the
+// passed part every frame without a React render.
+function RouteOverlay({ routeCoords, map, apiRef }) {
+  const baseRef = useRef(null);
+  const lineRef = useRef(null);
+  const coordsRef = useRef(routeCoords || null);
 
   useEffect(() => {
-    if (!map || !routeCoords || routeCoords.length === 0) {
-      setPoints([]);
-      return;
-    }
+    if (!map) return;
     const update = () => {
-      setPoints(routeCoords.map(([lng, lat]) => {
+      const coords = coordsRef.current;
+      const base = baseRef.current;
+      const line = lineRef.current;
+      if (!base || !line) return;
+      if (!coords || coords.length < 2) {
+        base.setAttribute('points', '');
+        line.setAttribute('points', '');
+        return;
+      }
+      const pts = coords.map(([lng, lat]) => {
         const p = map.project([lng, lat]);
         return `${p.x},${p.y}`;
-      }));
+      }).join(' ');
+      base.setAttribute('points', pts);
+      line.setAttribute('points', pts);
     };
+    const api = {
+      setCoords: (coords) => { coordsRef.current = coords || null; update(); },
+    };
+    if (apiRef) apiRef.current = api;
     update();
     map.on('move', update);
     map.on('zoom', update);
@@ -178,14 +227,19 @@ function RouteOverlay({ routeCoords, map }) {
       map.off('zoom', update);
       map.off('rotate', update);
       map.off('pitch', update);
+      if (apiRef && apiRef.current === api) apiRef.current = null;
     };
-  }, [map, routeCoords]);
+  }, [map, apiRef]);
 
-  if (points.length < 2) return null;
+  useEffect(() => {
+    if (apiRef && apiRef.current) apiRef.current.setCoords(routeCoords || null);
+    else coordsRef.current = routeCoords || null;
+  }, [routeCoords, apiRef]);
+
   return (
     <svg style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 10 }}>
-      <polyline points={points.join(' ')} fill="none" stroke="#1d4ed8" strokeWidth="12" strokeOpacity="0.25" strokeLinecap="round" strokeLinejoin="round" />
-      <polyline points={points.join(' ')} fill="none" stroke="#2c7be5" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
+      <polyline ref={baseRef} fill="none" stroke="#1d4ed8" strokeWidth="12" strokeOpacity="0.25" strokeLinecap="round" strokeLinejoin="round" />
+      <polyline ref={lineRef} fill="none" stroke="#2c7be5" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -230,6 +284,9 @@ export default function NavigatorApp() {
   const bearingTargetRef = useRef(0);
   const zoomRef = useRef(18);
   const padRef = useRef({ top: 0, bottom: 0 });
+  const routeApiRef = useRef(null);
+  const trimIndexRef = useRef(0);
+  const trimPointRef = useRef(null);
 
   const [mapReady, setMapReady] = useState(false);
   const [mapInstance, setMapInstance] = useState(null);
@@ -445,6 +502,19 @@ export default function NavigatorApp() {
     }
   }, [mapReady]);
 
+  // Cut the route at the point under the dot, so the line disappears behind
+  // the dot as it moves.
+  const trimRouteAt = useCallback((lat, lon) => {
+    const full = routeGeomRef.current;
+    if (!full || full.length < 2) return;
+    const { index, point } = findClosestPointNear(lat, lon, full, trimIndexRef.current);
+    trimIndexRef.current = index;
+    const prev = trimPointRef.current;
+    if (prev && prev.index === index && haversine(prev.lat, prev.lon, point[1], point[0]) < 0.2) return;
+    trimPointRef.current = { index, lat: point[1], lon: point[0] };
+    if (routeApiRef.current) routeApiRef.current.setCoords([point, ...full.slice(index + 1)]);
+  }, []);
+
   const stopFollowLoop = useCallback(() => {
     if (followFrameRef.current != null) {
       cancelAnimationFrame(followFrameRef.current);
@@ -495,6 +565,7 @@ export default function NavigatorApp() {
       if (dp) {
         if (userMarkerRef.current) userMarkerRef.current.setLngLat([dp.lon, dp.lat]);
         else updateUserMarker(dp.lat, dp.lon);
+        if (navStartedRef.current) trimRouteAt(dp.lat, dp.lon);
         map.jumpTo({
           center: [dp.lon, dp.lat],
           zoom: zoomRef.current,
@@ -506,7 +577,7 @@ export default function NavigatorApp() {
       followFrameRef.current = requestAnimationFrame(tick);
     };
     followFrameRef.current = requestAnimationFrame(tick);
-  }, [updateUserMarker]);
+  }, [updateUserMarker, trimRouteAt]);
 
   useEffect(() => {
     if (!mapReady || !following) {
@@ -649,19 +720,10 @@ export default function NavigatorApp() {
 
   // Camera movement is handled by the smooth animation loop.
 
-  useEffect(() => {
-    if (!filteredUserPos || !routeGeomRef.current || !navStarted) return;
-    const fullCoords = routeGeomRef.current;
-    if (fullCoords.length < 2) return;
-    const pos = snapPointRef.current || filteredUserPos;
-    if (!pos) return;
-    const { index, point } = findClosestPointOnRoute(pos.lat, pos.lon, fullCoords);
-    const newCoords = [point, ...fullCoords.slice(index + 1)];
-    setRouteCoords(newCoords);
-  }, [filteredUserPos, navStarted]);
-
   const drawRoute = useCallback((geo) => {
     routeGeomRef.current = geo.coordinates;
+    trimIndexRef.current = 0;
+    trimPointRef.current = null;
     setRouteCoords(geo.coordinates);
   }, []);
 
@@ -676,6 +738,8 @@ export default function NavigatorApp() {
     setFollowing(true);
     routeGeomRef.current = null;
     snapPointRef.current = null;
+    trimIndexRef.current = 0;
+    trimPointRef.current = null;
     setRoute(null); setRouteCoords(null); setDestination(null);
     setCurrentStep(0); setNavStarted(false);
     offRouteSinceRef.current = null;
@@ -736,10 +800,15 @@ export default function NavigatorApp() {
     arrivedRef.current = false;
     courseRef.current = null;
     lastCoursePosRef.current = null;
-    const pos = snapPointRef.current || { lat: rawUserPos.lat, lon: rawUserPos.lon };
+    const shown = displayPosRef.current;
+    const pos = shown || snapPointRef.current || { lat: rawUserPos.lat, lon: rawUserPos.lon };
     if (routeGeomRef.current) {
+      trimIndexRef.current = 0;
+      trimPointRef.current = null;
       const { index, point } = findClosestPointOnRoute(pos.lat, pos.lon, routeGeomRef.current);
       const newCoords = [point, ...routeGeomRef.current.slice(index + 1)];
+      trimIndexRef.current = index;
+      trimPointRef.current = { index, lat: point[1], lon: point[0] };
       setRouteCoords(newCoords);
     }
     // Start the map along the current road. After that the map follows the
@@ -834,7 +903,7 @@ export default function NavigatorApp() {
     <div className="App" style={{ position: 'relative' }}>
       <div ref={mapContainerRef} className="absolute inset-0" />
       {mapInstance && routeCoords && (
-        <RouteOverlay routeCoords={routeCoords} map={mapInstance} />
+        <RouteOverlay routeCoords={routeCoords} map={mapInstance} apiRef={routeApiRef} />
       )}
       {!route && (
         <SearchPanel
