@@ -208,15 +208,11 @@ export default function NavigatorApp() {
   const bearingTargetRef = useRef(0);
   const zoomRef = useRef(18);
   const padRef = useRef({ top: 0, bottom: 0 });
-  const compassTrackingRef = useRef(false);
-  const lastCompassUpdateRef = useRef(0);
-  const compassHandlerRef = useRef(null);
 
   const [mapReady, setMapReady] = useState(false);
   const [mapInstance, setMapInstance] = useState(null);
   const [rawUserPos, setRawUserPos] = useState(null);
   const [filteredUserPos, setFilteredUserPos] = useState(null);
-  const [compass, setCompass] = useState(null);
   const [destination, setDestination] = useState(null);
   const [route, setRoute] = useState(null);
   const [routeCoords, setRouteCoords] = useState(null);
@@ -359,65 +355,6 @@ export default function NavigatorApp() {
       }
     };
   }, []);
-
-  const startCompassTracking = useCallback(() => {
-    if (compassTrackingRef.current) return;
-    compassTrackingRef.current = true;
-    const onOrient = (e) => {
-      let heading = null;
-      // iOS gives the real compass heading (clockwise from north).
-      if (typeof e.webkitCompassHeading === 'number' && Number.isFinite(e.webkitCompassHeading) && e.webkitCompassHeading >= 0) {
-        heading = e.webkitCompassHeading;
-      } else if (e.type === 'deviceorientationabsolute' || e.absolute === true) {
-        // alpha turns counter-clockwise, so heading = 360 - alpha, adjusted for screen rotation.
-        if (typeof e.alpha === 'number' && Number.isFinite(e.alpha)) {
-          const screenAngle = (screen.orientation && typeof screen.orientation.angle === 'number')
-            ? screen.orientation.angle
-            : (window.orientation || 0);
-          heading = ((360 - e.alpha + screenAngle) % 360 + 360) % 360;
-        }
-      }
-      if (heading == null) return;
-      const now = performance.now();
-      if (now - lastCompassUpdateRef.current < 80) return;
-      lastCompassUpdateRef.current = now;
-      setCompass((prev) => {
-        if (prev == null) return heading;
-        const diff = ((heading - prev + 540) % 360) - 180;
-        return (prev + diff * 0.3 + 360) % 360;
-      });
-    };
-    window.addEventListener('deviceorientationabsolute', onOrient, true);
-    window.addEventListener('deviceorientation', onOrient, true);
-    compassHandlerRef.current = onOrient;
-  }, []);
-
-  const ensureCompass = useCallback(async () => {
-    if (!window.DeviceOrientationEvent) return;
-    try {
-      if (typeof DeviceOrientationEvent.requestPermission === 'function') {
-        const result = await DeviceOrientationEvent.requestPermission();
-        if (result === 'granted') startCompassTracking();
-      } else {
-        startCompassTracking();
-      }
-    } catch (e) {
-      startCompassTracking();
-    }
-  }, [startCompassTracking]);
-
-  useEffect(() => {
-    if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission !== 'function') {
-      startCompassTracking();
-    }
-    return () => {
-      if (compassHandlerRef.current) {
-        window.removeEventListener('deviceorientationabsolute', compassHandlerRef.current, true);
-        window.removeEventListener('deviceorientation', compassHandlerRef.current, true);
-        compassHandlerRef.current = null;
-      }
-    };
-  }, [startCompassTracking]);
 
   const updateUserMarker = useCallback((lat, lon) => {
     if (!mapReady || !mapRef.current) return;
@@ -693,7 +630,6 @@ export default function NavigatorApp() {
   const startNavigation = useCallback(() => {
     if (!route || !rawUserPos) return;
     setError(null);
-    ensureCompass();
     offRouteSinceRef.current = null;
     arrivedRef.current = false;
     courseRef.current = null;
@@ -707,13 +643,13 @@ export default function NavigatorApp() {
     // Start the map along the current road. After that the map follows the
     // real direction of movement.
     let startBearing = routeDirectionAt(pos.lat, pos.lon, routeGeomRef.current);
-    if (startBearing == null) startBearing = compass ?? rawUserPos.heading ?? 0;
+    if (startBearing == null) startBearing = rawUserPos.heading ?? 0;
     if (!Number.isFinite(startBearing)) startBearing = 0;
     bearingTargetRef.current = ((startBearing % 360) + 360) % 360;
     navStartedRef.current = true;
     setNavStarted(true);
     setFollowing(true);
-  }, [route, rawUserPos, compass, ensureCompass]);
+  }, [route, rawUserPos]);
 
   useEffect(() => {
     if (!route || !filteredUserPos || !navStarted) return;
