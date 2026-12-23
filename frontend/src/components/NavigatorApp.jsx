@@ -92,6 +92,35 @@ function findClosestPointOnRoute(lat, lon, coords) {
   return { index: bestIdx, point: bestPoint, distance: minDist };
 }
 
+// Direction of the route that lies ahead of the given position.
+// The map uses it to keep the blue line in front of the user.
+function routeBearingFrom(lat, lon, coords) {
+  if (!coords || coords.length < 2) return null;
+  const { index, point } = findClosestPointOnRoute(lat, lon, coords);
+  const LOOK_AHEAD = 20;
+  let fromLon = point[0];
+  let fromLat = point[1];
+  let remaining = LOOK_AHEAD;
+  for (let i = index + 1; i < coords.length; i++) {
+    const segLen = haversine(fromLat, fromLon, coords[i][1], coords[i][0]);
+    if (segLen >= remaining && segLen > 0.01) {
+      const t = remaining / segLen;
+      const targetLon = fromLon + (coords[i][0] - fromLon) * t;
+      const targetLat = fromLat + (coords[i][1] - fromLat) * t;
+      return calcBearing(fromLat, fromLon, targetLat, targetLon);
+    }
+    remaining -= segLen;
+    fromLon = coords[i][0];
+    fromLat = coords[i][1];
+  }
+  const last = coords[coords.length - 1];
+  if (haversine(fromLat, fromLon, last[1], last[0]) > 0.5) {
+    return calcBearing(fromLat, fromLon, last[1], last[0]);
+  }
+  const n = coords.length;
+  return calcBearing(coords[n - 2][1], coords[n - 2][0], coords[n - 1][1], coords[n - 1][0]);
+}
+
 function distToRouteMeters(lat, lon, coords) {
   if (!coords || coords.length < 2) return Infinity;
   let min = Infinity;
@@ -191,8 +220,12 @@ export default function NavigatorApp() {
   const animDurationRef = useRef(900);
   const displayPosRef = useRef(null);
   const followingRef = useRef(false);
-  const compassRef = useRef(null);
-  const routeRef = useRef(null);
+  const bearingRef = useRef(0);
+  const rotateFrameRef = useRef(null);
+  const cameraEaseUntilRef = useRef(0);
+  const compassTrackingRef = useRef(false);
+  const lastCompassUpdateRef = useRef(0);
+  const compassHandlerRef = useRef(null);
 
   const [mapReady, setMapReady] = useState(false);
   const [mapInstance, setMapInstance] = useState(null);
@@ -207,8 +240,6 @@ export default function NavigatorApp() {
   const [error, setError] = useState(null);
   const [following, setFollowing] = useState(true);
   useEffect(() => { followingRef.current = following; }, [following]);
-  useEffect(() => { compassRef.current = compass; }, [compass]);
-  useEffect(() => { routeRef.current = route; }, [route]);
   const [navStarted, setNavStarted] = useState(false);
   const [rerouting, setRerouting] = useState(false);
   const lastReroutedAtRef = useRef(0);
@@ -343,17 +374,102 @@ export default function NavigatorApp() {
     };
   }, []);
 
-  useEffect(() => {
-    const handler = (e) => {
-      const deg = e.webkitCompassHeading ?? e.alpha;
-      if (deg != null) setCompass(deg);
-    };
-    if (window.DeviceOrientationEvent) {
-      if (typeof DeviceOrientationEvent.requestPermission !== 'function') {
-        window.addEventListener('deviceorientation', handler, true);
+  const startCompassTracking = useCallback(() => {
+    if (compassTrackingRef.current) return;
+    compassTrackingRef.current = true;
+    const onOrient = (e) => {
+      let heading = null;
+      // iOS gives the real compass heading (clockwise from north).
+      if (typeof e.webkitCompassHeading === 'number' && Number.isFinite(e.webkitCompassHeading) && e.webkitCompassHeading >= 0) {
+        heading = e.webkitCompassHeading;
+      } else if (e.type === 'deviceorientationabsolute' || e.absolute === true) {
+        // alpha turns counter-clockwise, so heading = 360 - alpha, adjusted for screen rotation.
+        if (typeof e.alpha === 'number' && Number.isFinite(e.alpha)) {
+          const screenAngle = (screen.orientation && typeof screen.orientation.angle === 'number')
+            ? screen.orientation.angle
+            : (window.orientation || 0);
+          heading = ((360 - e.alpha + screenAngle) % 360 + 360) % 360;
+        }
       }
+      if (heading == null) return;
+      const now = performance.now();
+      if (now - lastCompassUpdateRef.current < 80) return;
+      lastCompassUpdateRef.current = now;
+      setCompass((prev) => {
+        if (prev == null) return heading;
+        const diff = ((heading - prev + 540) % 360) - 180;
+        return (prev + diff * 0.3 + 360) % 360;
+      });
+    };
+    window.addEventListener('deviceorientationabsolute', onOrient, true);
+    window.addEventListener('deviceorientation', onOrient, true);
+    compassHandlerRef.current = onOrient;
+  }, []);
+
+  const ensureCompass = useCallback(async () => {
+    if (!window.DeviceOrientationEvent) return;
+    try {
+      if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+        const result = await DeviceOrientationEvent.requestPermission();
+        if (result === 'granted') startCompassTracking();
+      } else {
+        startCompassTracking();
+      }
+    } catch (e) {
+      startCompassTracking();
     }
-    return () => window.removeEventListener('deviceorientation', handler, true);
+  }, [startCompassTracking]);
+
+  useEffect(() => {
+    if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission !== 'function') {
+      startCompassTracking();
+    }
+    return () => {
+      if (compassHandlerRef.current) {
+        window.removeEventListener('deviceorientationabsolute', compassHandlerRef.current, true);
+        window.removeEventListener('deviceorientation', compassHandlerRef.current, true);
+        compassHandlerRef.current = null;
+      }
+      if (rotateFrameRef.current) {
+        cancelAnimationFrame(rotateFrameRef.current);
+        rotateFrameRef.current = null;
+      }
+    };
+  }, [startCompassTracking]);
+
+  // Turn the map smoothly to a new bearing.
+  const rotateCameraTo = useCallback((target) => {
+    const map = mapRef.current;
+    if (!map || !Number.isFinite(target)) return;
+    target = ((target % 360) + 360) % 360;
+    if (rotateFrameRef.current) cancelAnimationFrame(rotateFrameRef.current);
+    const from = ((map.getBearing() % 360) + 360) % 360;
+    const delta = ((target - from + 540) % 360) - 180;
+    if (Math.abs(delta) < 0.5) {
+      bearingRef.current = target;
+      rotateFrameRef.current = null;
+      return;
+    }
+    const start = performance.now();
+    const duration = 350;
+    const tick = (now) => {
+      const t = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      const bearing = (from + delta * eased + 360) % 360;
+      bearingRef.current = bearing;
+      // The position animation reads bearingRef and writes the camera itself.
+      // Writing here as well would cancel its camera move.
+      if (followingRef.current && mapRef.current && !animFrameRef.current) {
+        mapRef.current.jumpTo({ bearing });
+      }
+      if (t < 1) {
+        rotateFrameRef.current = requestAnimationFrame(tick);
+      } else {
+        rotateFrameRef.current = null;
+        bearingRef.current = target;
+      }
+    };
+    rotateFrameRef.current = requestAnimationFrame(tick);
   }, []);
 
   useEffect(() => {
@@ -386,7 +502,7 @@ export default function NavigatorApp() {
     }
   }, [mapReady]);
 
-  const startSmoothAnimation = useCallback((targetLat, targetLon, mode) => {
+  const startSmoothAnimation = useCallback((targetLat, targetLon, navStartedMode) => {
     const map = mapRef.current;
     if (!mapReady || !map) {
       updateUserMarker(targetLat, targetLon);
@@ -400,9 +516,6 @@ export default function NavigatorApp() {
     animStartRef.current = performance.now();
     const dist = haversine(from.lat, from.lon, targetLat, targetLon);
     animDurationRef.current = Math.max(300, Math.min(1000, 300 + dist * 25));
-    const navStartedMode = !!(mode && mode.navStarted);
-    const bearingMode = (mode && mode.bearing) ?? 0;
-    const hasRouteMode = !!(mode && mode.hasRoute);
     const followingMode = followingRef.current;
 
     const tick = (now) => {
@@ -415,7 +528,7 @@ export default function NavigatorApp() {
       else updateUserMarker(lat, lon);
       if (followingMode) {
         const zoom = navStartedMode ? 18.5 : 18;
-        const bearing = navStartedMode ? (isNaN(bearingMode) ? 0 : bearingMode) : 0;
+        const bearing = navStartedMode ? bearingRef.current : 0;
         const opts = {
           center: [lon, lat],
           zoom,
@@ -464,23 +577,22 @@ export default function NavigatorApp() {
         return;
       }
 
-      const bearing = compassRef.current ?? filtered.heading ?? 0;
-      if (navStarted && routeGeomRef.current && filtered) {
+      if (navStarted && routeGeomRef.current) {
         const coords = routeGeomRef.current;
         if (coords.length >= 2) {
           const { point, distance } = findClosestPointOnRoute(filtered.lat, filtered.lon, coords);
           if (distance < 30) {
             snapPointRef.current = { lat: point[1], lon: point[0], distance };
-            startSmoothAnimation(point[1], point[0], { navStarted: true, bearing, hasRoute: true });
+            startSmoothAnimation(point[1], point[0], true);
           } else {
             snapPointRef.current = null;
-            startSmoothAnimation(filtered.lat, filtered.lon, { navStarted: true, bearing, hasRoute: true });
+            startSmoothAnimation(filtered.lat, filtered.lon, true);
           }
         } else {
-          startSmoothAnimation(filtered.lat, filtered.lon, { navStarted: true, bearing, hasRoute: true });
+          startSmoothAnimation(filtered.lat, filtered.lon, true);
         }
       } else {
-        startSmoothAnimation(filtered.lat, filtered.lon, { navStarted: false, bearing: 0, hasRoute: !!routeRef.current });
+        startSmoothAnimation(filtered.lat, filtered.lon, false);
       }
     };
 
@@ -542,6 +654,8 @@ export default function NavigatorApp() {
 
   const resetAll = useCallback(() => {
     if (animFrameRef.current) { cancelAnimationFrame(animFrameRef.current); animFrameRef.current = null; }
+    if (rotateFrameRef.current) { cancelAnimationFrame(rotateFrameRef.current); rotateFrameRef.current = null; }
+    bearingRef.current = 0;
     if (destMarkerRef.current) { destMarkerRef.current.remove(); destMarkerRef.current = null; }
     const map = mapRef.current;
     if (map) {
@@ -606,29 +720,56 @@ export default function NavigatorApp() {
   const startNavigation = useCallback(() => {
     if (!route || !rawUserPos) return;
     setError(null);
+    ensureCompass();
     setNavStarted(true);
     setFollowing(true);
     offRouteSinceRef.current = null;
     arrivedRef.current = false;
-    const startBearing = compass ?? rawUserPos.heading ?? 0;
     const map = mapRef.current;
     if (map) {
+      const pos = snapPointRef.current || { lat: rawUserPos.lat, lon: rawUserPos.lon };
       if (routeGeomRef.current) {
-        const pos = snapPointRef.current || { lat: rawUserPos.lat, lon: rawUserPos.lon };
         const { index, point } = findClosestPointOnRoute(pos.lat, pos.lon, routeGeomRef.current);
         const newCoords = [point, ...routeGeomRef.current.slice(index + 1)];
         setRouteCoords(newCoords);
       }
+      // Point the map along the route so the blue line stays ahead.
+      let startBearing = routeBearingFrom(pos.lat, pos.lon, routeGeomRef.current);
+      if (startBearing == null) startBearing = compass ?? rawUserPos.heading ?? 0;
+      if (!Number.isFinite(startBearing)) startBearing = 0;
+      bearingRef.current = startBearing;
+      // Rotate only after this move ends; jumpTo would cancel it.
+      cameraEaseUntilRef.current = performance.now() + 750;
       map.easeTo({
         center: [rawUserPos.lon, rawUserPos.lat],
         zoom: 18.5,
-        bearing: Number.isFinite(startBearing) ? startBearing : 0,
+        bearing: startBearing,
         pitch: 0,
         duration: 700,
         padding: { top: 280, bottom: 150, left: 0, right: 0 },
       });
     }
-  }, [route, rawUserPos, compass]);
+  }, [route, rawUserPos, compass, ensureCompass]);
+
+  // Keep the map turned along the route while navigating. The compass is only
+  // a fallback, because many phones give no reliable compass heading.
+  useEffect(() => {
+    if (!navStarted || !following) return;
+    if (performance.now() < cameraEaseUntilRef.current) return;
+    const pos = snapPointRef.current || filteredUserPos;
+    let bearing = null;
+    if (pos) {
+      bearing = routeBearingFrom(pos.lat, pos.lon, routeGeomRef.current);
+      if (bearing == null) {
+        if (compass != null && Number.isFinite(compass)) bearing = compass;
+        else if (filteredUserPos && filteredUserPos.heading != null && Number.isFinite(filteredUserPos.heading)) bearing = filteredUserPos.heading;
+      }
+    } else if (compass != null && Number.isFinite(compass)) {
+      bearing = compass;
+    }
+    if (bearing == null) return;
+    rotateCameraTo(bearing);
+  }, [navStarted, following, filteredUserPos, compass, routeCoords, rotateCameraTo]);
 
   useEffect(() => {
     if (!route || !filteredUserPos || !navStarted) return;
